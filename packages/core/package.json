@@ -263,14 +263,14 @@
     "@google/genai": "3.6.1",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "14.1.0",
-    "openai": "^7.60.0",
+    "openai": "^7.65.0",
     "zod": "4.6.7"
   },
   "optionalDependencies": {
     "thesidedoor-flock": "0.6.0"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
     "thesidedoor-core-legacy": "npm:thesidedoor-core@0.5.8"
