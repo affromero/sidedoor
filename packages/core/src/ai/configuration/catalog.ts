@@ -22,6 +22,7 @@ const definitions = {
   anthropic: {
     displayName: 'Anthropic',
     defaultBaseUrl: 'https://api.anthropic.com',
+    allowCustomModel: true,
     allowCustomBaseUrl: true,
     models: [
       {
@@ -36,6 +37,30 @@ const definitions = {
         costPer1kInput: 0.003,
         costPer1kOutput: 0.015,
       },
+      {
+        id: 'claude-haiku-5-5',
+        name: 'Claude Haiku 5.5',
+        costPer1kInput: 0.0001,
+        costPer1kOutput: 0.0005,
+      },
+      {
+        id: 'claude-sonnet-5-5',
+        name: 'Claude Sonnet 5.5',
+        costPer1kInput: 0.002,
+        costPer1kOutput: 0.01,
+      },
+      {
+        id: 'claude-opus-5-5',
+        name: 'Claude Opus 5.5',
+        costPer1kInput: 0.004,
+        costPer1kOutput: 0.02,
+      },
+      {
+        id: 'claude-fable-5-2',
+        name: 'Claude Fable 5.2',
+        costPer1kInput: 0.008,
+        costPer1kOutput: 0.04,
+      },
     ],
   },
   openai: {
@@ -43,7 +68,13 @@ const definitions = {
     defaultBaseUrl: 'https://api.openai.com/v1',
     allowCustomModel: true,
     allowCustomBaseUrl: true,
-    models: [{ id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini', costPer1kInput: 0.0004, costPer1kOutput: 0.0016 }],
+    models: [
+      { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini', costPer1kInput: 0.0004, costPer1kOutput: 0.0016 },
+      { id: 'gpt-6-luna', name: 'GPT-6 Luna', costPer1kInput: 0.0001, costPer1kOutput: 0.0005 },
+      { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', costPer1kInput: 0.001, costPer1kOutput: 0.005 },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', costPer1kInput: 0.002, costPer1kOutput: 0.01 },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', costPer1kInput: 0.008, costPer1kOutput: 0.04 },
+    ],
   },
   ollama: {
     displayName: 'Ollama',
@@ -75,14 +106,95 @@ const definitions = {
   },
   'claude-code': {
     displayName: 'Claude Code (Max)',
+    allowCustomModel: true,
     models: [
       { id: 'sonnet', name: 'Claude Sonnet (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
       { id: 'opus', name: 'Claude Opus (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'fable', name: 'Claude Fable (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'haiku', name: 'Claude Haiku (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
     ],
   },
   codex: {
     displayName: 'OpenAI Codex (CLI)',
-    models: [{ id: 'codex', name: 'Codex CLI', costPer1kInput: 0, costPer1kOutput: 0 }],
+    allowCustomModel: true,
+    models: [
+      { id: 'codex', name: 'Codex CLI', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gpt-6-luna', name: 'GPT-6 Luna (via CLI)', costPer1kInput: 0, costPer1kOutput: 0 },
+    ],
+  },
+  agy: {
+    displayName: 'Antigravity (CLI)',
+    allowCustomModel: true,
+    models: [
+      { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)', costPer1kInput: 0, costPer1kOutput: 0 },
+      {
+        id: 'gemini-4-carbon-medium',
+        name: 'Gemini 4 Carbon (Medium)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      { id: 'gemini-4-carbon-high', name: 'Gemini 4 Carbon (High)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'gemini-4-carbon-low', name: 'Gemini 4 Carbon (Low)', costPer1kInput: 0, costPer1kOutput: 0 },
+      {
+        id: 'gemini-4-hydrogen-medium',
+        name: 'Gemini 4 Hydrogen (Medium)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      {
+        id: 'gemini-4-hydrogen-high',
+        name: 'Gemini 4 Hydrogen (High)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      {
+        id: 'gemini-4-hydrogen-xhigh',
+        name: 'Gemini 4 Hydrogen (XHigh)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      { id: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)', costPer1kInput: 0, costPer1kOutput: 0 },
+      {
+        id: 'gemini-pro-orchestrator-neon',
+        name: 'Orchestrator (Neon)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)', costPer1kInput: 0, costPer1kOutput: 0 },
+      {
+        id: 'gemini-pro-orchestrator-argon',
+        name: 'Orchestrator (Argon)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      {
+        id: 'claude-opus-5-5-medium',
+        name: 'Claude Opus 5.5 (Medium)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)', costPer1kInput: 0, costPer1kOutput: 0 },
+      { id: 'claude-opus-5-5-low', name: 'Claude Opus 5.5 (Low)', costPer1kInput: 0, costPer1kOutput: 0 },
+      {
+        id: 'claude-sonnet-5-5-medium',
+        name: 'Claude Sonnet 5.5 (Medium)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      {
+        id: 'claude-sonnet-5-5-high',
+        name: 'Claude Sonnet 5.5 (High)',
+        costPer1kInput: 0,
+        costPer1kOutput: 0,
+      },
+      { id: 'claude-sonnet-5-5-low', name: 'Claude Sonnet 5.5 (Low)', costPer1kInput: 0, costPer1kOutput: 0 },
+    ],
   },
   meta: {
     displayName: 'Meta (Muse)',
@@ -100,7 +212,11 @@ const definitions = {
 export type ProviderId = keyof typeof definitions;
 export const PROVIDER_IDS = Object.keys(definitions) as ProviderId[];
 export const PROVIDER_METADATA: Record<string, ProviderMeta> = definitions;
-export const CLI_PROVIDERS: Record<string, string> = { 'claude-code': 'claude', codex: 'codex' };
+export const CLI_PROVIDERS: Record<string, string> = {
+  'claude-code': 'claude',
+  codex: 'codex',
+  agy: 'agy',
+};
 export const LOCAL_PROVIDER_IDS = ['ollama', 'llamacpp', 'vllm'] as const;
 export const LOCAL_PROVIDERS = new Set<string>(LOCAL_PROVIDER_IDS);
 
@@ -119,7 +235,7 @@ export function providerDescriptors(): ProviderDescriptor[] {
     const cli = Boolean(CLI_PROVIDERS[id]);
     const capabilities: Capability[] = ['text', 'vision', 'structured'];
     if (!cli) capabilities.push('tools');
-    if (['anthropic', 'google', 'claude-code', 'codex'].includes(id)) capabilities.push('web');
+    if (['anthropic', 'google', 'claude-code', 'codex', 'agy'].includes(id)) capabilities.push('web');
     return {
       id,
       label: metadata.displayName,

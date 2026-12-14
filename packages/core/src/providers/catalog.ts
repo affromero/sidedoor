@@ -137,6 +137,12 @@ const identities: Record<string, Identity> = {
     fields: [],
     modalities: ['text'],
   },
+  agy: {
+    label: 'Antigravity (CLI)',
+    helpUrl: '',
+    fields: [],
+    modalities: ['text'],
+  },
   local: {
     label: 'Local model (Ollama / vLLM / LM Studio)',
     helpUrl: '',

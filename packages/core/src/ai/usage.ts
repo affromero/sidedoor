@@ -7,32 +7,60 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** Only terminal CLI events report invocation totals; assistant message usage is partial. */
-export function cliTokenUsage(provider: 'codex' | 'claude-code', event: unknown): TokenUsage | undefined {
+export function cliTokenUsage(
+  provider: 'codex' | 'claude-code' | 'agy',
+  event: unknown,
+): TokenUsage | undefined {
   const envelope = record(event);
-  if (envelope?.type !== (provider === 'codex' ? 'turn.completed' : 'result')) return undefined;
-  const usage = record(envelope.usage);
+  if (!envelope) return undefined;
+  let usage: Record<string, unknown> | undefined;
+  if (provider === 'agy') {
+    if (envelope.event !== 'result') return undefined;
+    usage = record(record(envelope.result)?.usage);
+  } else {
+    if (envelope.type !== (provider === 'codex' ? 'turn.completed' : 'result')) return undefined;
+    usage = record(envelope.usage);
+  }
   if (!usage) return undefined;
   const count = (field: string) => {
     const value = usage[field];
     return typeof value === 'number' ? knownTokenSum(value) : null;
   };
-  const cachedInputTokens = count(provider === 'codex' ? 'cached_input_tokens' : 'cache_read_input_tokens');
+  const cachedInputTokens = count(
+    provider === 'codex'
+      ? 'cached_input_tokens'
+      : provider === 'agy'
+        ? 'cache_read_tokens'
+        : 'cache_read_input_tokens',
+  );
   const cacheWriteTokens = count(
-    provider === 'codex' ? 'cache_write_input_tokens' : 'cache_creation_input_tokens',
+    provider === 'codex'
+      ? 'cache_write_input_tokens'
+      : provider === 'agy'
+        ? 'cache_write_tokens'
+        : 'cache_creation_input_tokens',
   );
   const inputTokens =
-    provider === 'codex'
-      ? count('input_tokens')
-      : knownTokenSum(count('input_tokens'), cachedInputTokens, cacheWriteTokens);
+    provider === 'claude-code'
+      ? knownTokenSum(count('input_tokens'), cachedInputTokens, cacheWriteTokens)
+      : count('input_tokens');
   const outputTokens = count('output_tokens');
-  const reasoningTokens = provider === 'codex' ? count('reasoning_output_tokens') : null;
+  const reasoningTokens =
+    provider === 'codex'
+      ? count('reasoning_output_tokens')
+      : provider === 'agy'
+        ? count('thinking_tokens')
+        : null;
+  const cacheTotal =
+    cachedInputTokens !== null && cacheWriteTokens !== null
+      ? knownTokenSum(cachedInputTokens, cacheWriteTokens)
+      : 0;
   const invalidInput =
     inputTokens !== null &&
     ((cachedInputTokens !== null && cachedInputTokens > inputTokens) ||
       (cacheWriteTokens !== null && cacheWriteTokens > inputTokens) ||
-      (cachedInputTokens !== null &&
-        cacheWriteTokens !== null &&
-        cachedInputTokens + cacheWriteTokens > inputTokens));
+      cacheTotal === null ||
+      (cachedInputTokens !== null && cacheWriteTokens !== null && cacheTotal > inputTokens));
   return {
     inputTokens: invalidInput ? null : inputTokens,
     outputTokens:

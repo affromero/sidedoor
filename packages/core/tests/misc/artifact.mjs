@@ -224,6 +224,37 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict';
+    import { createRequire } from 'node:module';
+    const require = createRequire(import.meta.url);
+    for (const [cli, catalog] of [
+      [await import('thesidedoor-core/runtime/cli'), await import('thesidedoor-core/ai/catalog')],
+      [require('thesidedoor-core/runtime/cli'), require('thesidedoor-core/ai/catalog')],
+    ]) {
+      assert.equal(catalog.CLI_PROVIDERS.agy, 'agy');
+      assert.ok(catalog.modelPresets('agy').some(model => model.id === 'gemini-4-neon-medium'));
+      assert.ok(catalog.modelPresets('openai').some(model => model.id === 'gpt-6.3-astra'));
+      assert.ok(catalog.modelPresets('claude-code').some(model => model.id === 'fable'));
+      const decoder = new cli.AgyOutputDecoder();
+      const events = [
+        ...decoder.push(
+          JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'Installed agy' } }) + '\\n' +
+          JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Installed agy', usage: { input_tokens: 12, cache_read_tokens: 4, output_tokens: 3, thinking_tokens: 1 } } }) + '\\n',
+        ),
+        ...decoder.finish(),
+      ];
+      assert.deepEqual(events, [
+        { type: 'text', text: 'Installed agy' },
+        { type: 'usage', usage: { inputTokens: 12, outputTokens: 3, cachedInputTokens: 4, cacheWriteTokens: null, reasoningTokens: 1 } },
+      ]);
+    }
+  `,
+  ]);
+  process.stdout.write('Installed ESM/CJS Antigravity CLI decoder and model catalogs passed.\n');
+  run(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `
+    import assert from 'node:assert/strict';
     import { spawn } from 'node:child_process';
     const source = \`
       const { localEncryptionKey } = require('thesidedoor-core/storage');
