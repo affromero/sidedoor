@@ -93,6 +93,99 @@ describe('terminal CLI token measurements', () => {
     });
   });
 
+  it('preserves Antigravity inclusive totals without counting cache or thinking twice', () => {
+    expect(
+      cliTokenUsage('agy', {
+        event: 'result',
+        result: {
+          status: 'SUCCESS',
+          usage: {
+            input_tokens: 18541,
+            cache_read_tokens: 8113,
+            output_tokens: 25,
+            thinking_tokens: 23,
+            total_tokens: 18566,
+          },
+        },
+      }),
+    ).toEqual({
+      inputTokens: 18541,
+      outputTokens: 25,
+      cachedInputTokens: 8113,
+      cacheWriteTokens: null,
+      reasoningTokens: 23,
+    });
+    expect(
+      cliTokenUsage('agy', {
+        event: 'result',
+        result: {
+          status: 'ERROR',
+          usage: { input_tokens: 10, output_tokens: 2, thinking_tokens: 1, cache_read_tokens: 0 },
+        },
+      }),
+    ).toEqual({
+      inputTokens: 10,
+      outputTokens: 2,
+      cachedInputTokens: 0,
+      cacheWriteTokens: null,
+      reasoningTokens: 1,
+    });
+    expect(
+      cliTokenUsage('agy', {
+        event: 'step_update',
+        step_update: {
+          step_type: 'agent_response',
+          usage: { input_tokens: 10, output_tokens: 2, thinking_tokens: 1, cache_read_tokens: 0 },
+        },
+      }),
+    ).toBeUndefined();
+    expect(cliTokenUsage('agy', { event: 'result', result: { status: 'SUCCESS' } })).toBeUndefined();
+  });
+
+  it('rejects impossible Antigravity partitions without losing independent measurements', () => {
+    expect(
+      cliTokenUsage('agy', {
+        event: 'result',
+        result: {
+          status: 'SUCCESS',
+          usage: {
+            input_tokens: 10,
+            cache_read_tokens: 12,
+            output_tokens: 5,
+            thinking_tokens: 2,
+          },
+        },
+      }),
+    ).toEqual({
+      inputTokens: null,
+      outputTokens: 5,
+      cachedInputTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: 2,
+    });
+    expect(
+      cliTokenUsage('agy', {
+        event: 'result',
+        result: {
+          status: 'SUCCESS',
+          usage: {
+            input_tokens: 10,
+            cache_read_tokens: Number.MAX_SAFE_INTEGER,
+            cache_write_tokens: 1,
+            output_tokens: 5,
+            thinking_tokens: 6,
+          },
+        },
+      }),
+    ).toEqual({
+      inputTokens: null,
+      outputTokens: null,
+      cachedInputTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: null,
+    });
+  });
+
   it('keeps terminal failed Claude invocation usage and ignores partial messages', () => {
     const usage = {
       input_tokens: 10,

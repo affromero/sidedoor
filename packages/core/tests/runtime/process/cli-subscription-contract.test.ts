@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { providerDescriptors } from '../../../src/ai/configuration/catalog';
 import { providerCredentials, providerIdentity } from '../../../src/providers/catalog';
 import {
+  AgyOutputDecoder,
   ClaudeOutputDecoder,
   CodexOutputDecoder,
   type CliOutputEvent,
@@ -17,6 +18,7 @@ const text = (events: readonly CliOutputEvent[]) =>
 it.each([
   ['claude-code', 'Claude Code (CLI)'],
   ['codex', 'Codex (CLI)'],
+  ['agy', 'Antigravity (CLI)'],
 ])('declares %s as a keyless subscription CLI provider', (id, label) => {
   expect(providerIdentity(id)).toMatchObject({ label, modalities: ['text'] });
   expect(providerCredentials(id, 'text')).toMatchObject({ fields: [], configurationFields: [] });
@@ -91,6 +93,48 @@ it('normalizes Claude Code subscription output and terminal usage', () => {
       cachedInputTokens: 25,
       cacheWriteTokens: 10,
       reasoningTokens: null,
+    },
+  });
+});
+
+it('normalizes Antigravity subscription output and terminal usage', () => {
+  const decoder = new AgyOutputDecoder();
+  const events = [
+    ...decoder.push(
+      line({
+        event: 'step_update',
+        step_update: {
+          step_index: 1,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta: 'Antigravity answer',
+        },
+      }) +
+        line({
+          event: 'result',
+          result: {
+            status: 'SUCCESS',
+            response: 'Antigravity answer',
+            usage: {
+              input_tokens: 120,
+              cache_read_tokens: 45,
+              output_tokens: 30,
+              thinking_tokens: 18,
+            },
+          },
+        }),
+    ),
+    ...decoder.finish(),
+  ];
+  expect(text(events)).toBe('Antigravity answer');
+  expect(events.at(-1)).toEqual({
+    type: 'usage',
+    usage: {
+      inputTokens: 120,
+      outputTokens: 30,
+      cachedInputTokens: 45,
+      cacheWriteTokens: null,
+      reasoningTokens: 18,
     },
   });
 });
