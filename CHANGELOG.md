@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-13
+
+### Added
+
+- Support Antigravity CLI (`agy`) as a keyless subscription CLI provider with its current Gemini 4, Orchestrator, and Claude 5.5 models, token usage parsing (`cliTokenUsage('agy', ...)`), and `AgyOutputDecoder` (`thesidedoor-core/runtime/cli`). ([#135](https://github.com/affromero/sidedoor/pull/135), closes [#134](https://github.com/affromero/sidedoor/issues/134))
+- Add GPT-6.3 Astra to OpenAI presets and OpenAI/Codex suggestions, update Claude Code presets to Claude 5.5 and Fable 5.2 (including `fable`), and expose current Claude and OpenAI models in shared provider descriptors. ([#135](https://github.com/affromero/sidedoor/pull/135), closes [#134](https://github.com/affromero/sidedoor/issues/134))
+
+### Fixed
+
+- Patch production and transitive dependency security advisories in `ws`, `cross-spawn`, and `minimatch`. ([#129](https://github.com/affromero/sidedoor/pull/129), closes [#128](https://github.com/affromero/sidedoor/issues/128); [#131](https://github.com/affromero/sidedoor/pull/131), closes [#130](https://github.com/affromero/sidedoor/issues/130); [#133](https://github.com/affromero/sidedoor/pull/133))
+
+### Changed
+
+- Update npm dependencies and GitHub Actions workflow pins. ([#126](https://github.com/affromero/sidedoor/pull/126), [#127](https://github.com/affromero/sidedoor/pull/127), [#132](https://github.com/affromero/sidedoor/pull/132), [#133](https://github.com/affromero/sidedoor/pull/133))
+
 ## [0.6.0] - 2026-11-26
 
 ### Added
