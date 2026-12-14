@@ -54,3 +54,66 @@ it('offers compatible models and clears a draft key and model when switching tra
   fireEvent.change(provider, { target: { value: 'api' } });
   expect((screen.getByLabelText('API key') as HTMLInputElement).value).toBe('');
 });
+
+it('supports keyless Antigravity CLI selection alongside API providers and custom models', () => {
+  const agy: ProviderDescriptor = {
+    id: 'agy',
+    label: 'Antigravity (CLI)',
+    transport: 'cli',
+    capabilities: ['text', 'vision', 'structured', 'web'],
+    fields: [],
+    models: [
+      {
+        id: 'gemini-4-neon-medium',
+        label: 'Gemini 4 Neon (Medium)',
+        capabilities: ['text', 'vision', 'structured', 'web'],
+      },
+      {
+        id: 'claude-opus-5-5-high',
+        label: 'Claude Opus 5.5 (High)',
+        capabilities: ['text', 'vision', 'structured', 'web'],
+      },
+    ],
+  };
+  const openai: ProviderDescriptor = {
+    id: 'openai',
+    label: 'OpenAI',
+    transport: 'api',
+    capabilities: ['text', 'vision', 'structured', 'tools', 'web'],
+    fields: [{ id: 'apiKey', label: 'API key', secret: true, required: true, kind: 'string' }],
+    models: [
+      {
+        id: 'gpt-6.3-astra',
+        label: 'GPT-6.3 Astra',
+        capabilities: ['text', 'vision', 'structured', 'tools', 'web'],
+      },
+    ],
+  };
+  function Form() {
+    const [value, setValue] = useState<ProviderSelectionDraft>({
+      provider: 'agy',
+      model: 'gemini-4-neon-medium',
+      credentials: {},
+    });
+    return (
+      <ProviderPicker
+        providers={[agy, openai]}
+        value={value}
+        onChange={setValue}
+        requiredCapabilities={['text', 'web']}
+        allowCustomModel={(descriptor) => descriptor.id === 'agy'}
+      />
+    );
+  }
+  render(<Form />);
+  expect(screen.queryByLabelText('API key')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('CLI login');
+  const model = screen.getByLabelText('Model') as HTMLInputElement;
+  expect(model.value).toBe('gemini-4-neon-medium');
+  fireEvent.change(model, { target: { value: 'gemini-4-neon-xhigh' } });
+  expect(model.value).toBe('gemini-4-neon-xhigh');
+
+  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openai' } });
+  expect(screen.getByLabelText('API key')).toBeTruthy();
+  expect(within(screen.getByLabelText('Model')).getByRole('option', { name: 'GPT-6.3 Astra' })).toBeTruthy();
+});
