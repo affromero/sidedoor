@@ -2,10 +2,12 @@ import { createHmac, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
+  constants,
   copyFileSync,
   existsSync,
   fchmodSync,
   fstatSync,
+  fsyncSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -13,6 +15,7 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -170,28 +173,26 @@ export async function acquireClaudeConfigLease(
 export function loadOrCreateBridgeSecret(pathname: string): Buffer {
   const resolved = resolve(pathname);
   mkdirSync(dirname(resolved), { recursive: true, mode: 0o700 });
-  const generated = randomBytes(32).toString('hex');
-  try {
-    const fd = openSync(resolved, 'wx', 0o600);
-    try {
-      fchmodSync(fd, 0o600);
-      writeFileSync(fd, `${generated}\n`, { encoding: 'utf8' });
-    } finally {
-      closeSync(fd);
-    }
-    return Buffer.from(generated, 'utf8');
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
-  }
-  const fd = openSync(resolved, 'r');
+  const flags =
+    constants.O_CREAT |
+    constants.O_RDWR |
+    (typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0);
+  const fd = openSync(resolved, flags, 0o600);
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) {
-      throw new CliBridgeError('unavailable', `Bridge secret path is not a regular file: ${resolved}`);
+      throw new CliBridgeError('unavailable', 'Bridge secret path is not a regular file.');
+    }
+    if (stat.size === 0) {
+      fchmodSync(fd, 0o600);
+      const generated = randomBytes(32).toString('hex');
+      writeSync(fd, `${generated}\n`, 0, 'utf8');
+      fsyncSync(fd);
+      return Buffer.from(generated, 'utf8');
     }
     const raw = readFileSync(fd, 'utf8').trim();
     if (raw.length < 32) {
-      throw new CliBridgeError('unavailable', `Bridge secret file is too short: ${resolved}`);
+      throw new CliBridgeError('unavailable', 'Bridge secret file is too short.');
     }
     return Buffer.from(raw, 'utf8');
   } finally {

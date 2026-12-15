@@ -87,12 +87,17 @@ async function runProbeCommand(
     return { ok: true, stdout: stdout.trim(), stderr: stderr.trim(), startFailed: false };
   } catch (error) {
     if (error instanceof ProcessExecutionError && error.code === 'start_failed') {
-      return { ok: false, stdout: stdout.trim(), stderr: error.message, startFailed: true };
+      return {
+        ok: false,
+        stdout: stdout.trim(),
+        stderr: 'CLI executable could not be started.',
+        startFailed: true,
+      };
     }
     return {
       ok: false,
       stdout: stdout.trim(),
-      stderr: stderr.trim() || (error instanceof Error ? error.message : String(error)),
+      stderr: stderr.trim() || 'CLI probe failed.',
       startFailed: false,
     };
   }
@@ -375,7 +380,7 @@ export async function inspectCliModels(
         models,
         error: null,
       };
-    } catch (error) {
+    } catch {
       const models = curatedModelOptions('codex');
       return {
         provider,
@@ -384,7 +389,7 @@ export async function inspectCliModels(
         defaultModel: models[0]?.id ?? null,
         defaultEffort: null,
         models,
-        error: error instanceof Error ? error.message : String(error),
+        error: 'Codex model discovery failed.',
       };
     }
   }
@@ -718,7 +723,7 @@ async function inspectClaudeUsage(
         rateLimitTier: oauth.rateLimitTier,
       },
     });
-  } catch (error) {
+  } catch {
     return {
       provider: 'claude-code',
       status: 'unavailable',
@@ -729,7 +734,7 @@ async function inspectClaudeUsage(
       limitReached: false,
       subscriptionIncomplete: true,
       refreshedAt,
-      error: error instanceof Error ? error.message : String(error),
+      error: 'Claude Code OAuth credentials could not be read.',
     };
   }
 
@@ -867,7 +872,7 @@ export async function inspectCliUsage(
       refreshedAt,
       error: null,
     };
-  } catch (error) {
+  } catch {
     return {
       provider: 'agy',
       status: 'error',
@@ -878,7 +883,7 @@ export async function inspectCliUsage(
       limitReached: false,
       subscriptionIncomplete: true,
       refreshedAt,
-      error: error instanceof Error ? error.message : String(error),
+      error: 'Antigravity usage response could not be parsed.',
     };
   }
 }
