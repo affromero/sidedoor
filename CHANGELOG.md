@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- Add the host CLI bridge (`thesidedoor-core/runtime/cli-bridge`) and `sidedoor-cli-bridge` binary so containerized apps can invoke host-installed `claude`, `codex`, and `agy` CLIs over a Unix domain socket or loopback HTTP with Bearer token auth, isolated execution directories, live model discovery, subscription usage inspection with HMAC account bindings, and streaming NDJSON responses. ([#140](https://github.com/affromero/sidedoor/pull/140), closes [#138](https://github.com/affromero/sidedoor/issues/138))
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
