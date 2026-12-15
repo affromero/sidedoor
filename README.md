@@ -215,7 +215,34 @@ configuration UI. The helpers have no dependency on those applications.
 
 Sidedoor treats Claude Code, Codex, and Antigravity (`agy`) as keyless CLI providers. They use the user's existing CLI subscription login instead of an API key. `thesidedoor-core/runtime/cli` decodes each command's structured output, returns answer text, rejects incomplete or conflicting terminal records, and reports the usage fields emitted by the CLI.
 
-The application owns the process boundary. It installs the CLI, mounts its login directory, builds the command arguments, scrubs unrelated environment secrets, and persists refreshed OAuth files atomically. This keeps subscription credentials under the operator's control and lets each application choose local or SSH execution without copying authentication into Sidedoor's credential store.
+The application owns the process boundary, or delegates it to the shared host CLI bridge exported by `thesidedoor-core/runtime/cli-bridge` (and runnable on the host as `sidedoor-cli-bridge`). The host bridge keeps `claude`, `codex`, and `agy` executables and their OAuth logins strictly on the host, accepts only typed semantic requests over an authenticated Unix domain socket or loopback HTTP endpoint, builds locked-down read-only and no-MCP invocations, and returns normalized status, live model lists, quota usage with non-secret HMAC account bindings, and streaming NDJSON responses.
+
+```ts
+import {
+  CliBridgeClient,
+  resolveCliBridgeConfig,
+  startCliBridgeServer,
+} from 'thesidedoor-core/runtime/cli-bridge';
+
+// Host side (or run `sidedoor-cli-bridge --socket /run/sidedoor/cli.sock --token-file ...`):
+const server = await startCliBridgeServer({
+  listen: { socketPath: '/run/sidedoor/cli.sock' },
+  token: hostSecretToken,
+});
+
+// Container side:
+const config = resolveCliBridgeConfig(process.env);
+if (config) {
+  const client = new CliBridgeClient(config);
+  const reply = await client.exec({
+    provider: 'agy',
+    model: 'gemini-4-neon-high',
+    prompt: 'Summarize the passage in one sentence.',
+  });
+}
+```
+
+For apps running directly on the host without a bridge process, `LocalCliExecutor` exposes the exact same locked-down status, model discovery, usage, and execution contract, while `thesidedoor-core/runtime/cli` continues to export the standalone decoders:
 
 ```ts
 import { AgyOutputDecoder, ClaudeOutputDecoder, CodexOutputDecoder } from 'thesidedoor-core/runtime/cli';
@@ -307,20 +334,20 @@ Token accounting records measured usage with a pricing version. Missing provider
 
 ## Integration map
 
-| Goal                                                  | Reference                                                                                                                                                                                                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Understand package and application boundaries         | [Architecture](https://github.com/affromero/sidedoor/blob/main/docs/architecture.md)                                                                                                                                                             |
-| Configure AI and add a provider                       | [Core package guide](https://github.com/affromero/sidedoor/blob/main/packages/core/README.md), [provider catalog](https://github.com/affromero/sidedoor/blob/main/packages/core/src/providers/catalog.ts)                                        |
-| Use Claude Code, Codex, or Antigravity subscriptions  | [CLI runtime](https://github.com/affromero/sidedoor/blob/main/packages/core/src/runtime/process/cli.ts), [contract tests](https://github.com/affromero/sidedoor/blob/main/packages/core/tests/runtime/process/cli-subscription-contract.test.ts) |
-| Mount passwords, passkeys, sessions, and recovery     | [Access modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/access), [HTTP schemas](https://github.com/affromero/sidedoor/blob/main/packages/core/src/access/transport/http.ts)                                           |
-| Store credentials per owner and share them explicitly | [Configuration modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/configuration)                                                                                                                                         |
-| Use local files, R2, or S3                            | [Storage guide](https://github.com/affromero/sidedoor/blob/main/docs/storage.md)                                                                                                                                                                 |
-| Run durable jobs and bounded workers                  | [Runtime modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/runtime)                                                                                                                                                     |
-| Add local metrics and token accounting                | [Observability modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/observability)                                                                                                                                         |
-| Add QR codes, private access, and PWA installation    | [Connectivity guide](https://github.com/affromero/sidedoor/blob/main/docs/connectivity.md)                                                                                                                                                       |
-| Publish verified package archives                     | [Release operations](https://github.com/affromero/sidedoor/blob/main/docs/release.md)                                                                                                                                                            |
-| Report a vulnerability                                | [Security policy](https://github.com/affromero/sidedoor/security/policy)                                                                                                                                                                         |
-| Review shipped changes                                | [Changelog](https://github.com/affromero/sidedoor/blob/main/CHANGELOG.md)                                                                                                                                                                        |
+| Goal                                                  | Reference                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Understand package and application boundaries         | [Architecture](https://github.com/affromero/sidedoor/blob/main/docs/architecture.md)                                                                                                                                                                                                                                                                      |
+| Configure AI and add a provider                       | [Core package guide](https://github.com/affromero/sidedoor/blob/main/packages/core/README.md), [provider catalog](https://github.com/affromero/sidedoor/blob/main/packages/core/src/providers/catalog.ts)                                                                                                                                                 |
+| Use Claude Code, Codex, or Antigravity subscriptions  | [CLI runtime](https://github.com/affromero/sidedoor/blob/main/packages/core/src/runtime/process/cli.ts), [Host CLI bridge](https://github.com/affromero/sidedoor/tree/main/packages/core/src/runtime/cli-bridge), [contract tests](https://github.com/affromero/sidedoor/blob/main/packages/core/tests/runtime/process/cli-subscription-contract.test.ts) |
+| Mount passwords, passkeys, sessions, and recovery     | [Access modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/access), [HTTP schemas](https://github.com/affromero/sidedoor/blob/main/packages/core/src/access/transport/http.ts)                                                                                                                                                    |
+| Store credentials per owner and share them explicitly | [Configuration modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/configuration)                                                                                                                                                                                                                                                  |
+| Use local files, R2, or S3                            | [Storage guide](https://github.com/affromero/sidedoor/blob/main/docs/storage.md)                                                                                                                                                                                                                                                                          |
+| Run durable jobs and bounded workers                  | [Runtime modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/runtime)                                                                                                                                                                                                                                                              |
+| Add local metrics and token accounting                | [Observability modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/observability)                                                                                                                                                                                                                                                  |
+| Add QR codes, private access, and PWA installation    | [Connectivity guide](https://github.com/affromero/sidedoor/blob/main/docs/connectivity.md)                                                                                                                                                                                                                                                                |
+| Publish verified package archives                     | [Release operations](https://github.com/affromero/sidedoor/blob/main/docs/release.md)                                                                                                                                                                                                                                                                     |
+| Report a vulnerability                                | [Security policy](https://github.com/affromero/sidedoor/security/policy)                                                                                                                                                                                                                                                                                  |
+| Review shipped changes                                | [Changelog](https://github.com/affromero/sidedoor/blob/main/CHANGELOG.md)                                                                                                                                                                                                                                                                                 |
 
 ## Distribution
 
