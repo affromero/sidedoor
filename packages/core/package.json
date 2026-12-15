@@ -35,6 +35,9 @@
   "files": [
     "dist"
   ],
+  "bin": {
+    "sidedoor-cli-bridge": "./dist/bin/sidedoor-cli-bridge.js"
+  },
   "exports": {
     "./runtime/delegation": {
       "types": "./dist/runtime/delegation.d.ts",
@@ -95,6 +98,11 @@
       "types": "./dist/runtime/cli.d.ts",
       "import": "./dist/runtime/cli.js",
       "require": "./dist/runtime/cli.cjs"
+    },
+    "./runtime/cli-bridge": {
+      "types": "./dist/runtime/cli-bridge.d.ts",
+      "import": "./dist/runtime/cli-bridge.js",
+      "require": "./dist/runtime/cli-bridge.cjs"
     },
     "./runtime/outbox": {
       "types": "./dist/runtime/outbox.d.ts",
