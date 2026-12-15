@@ -13,8 +13,24 @@ import {
   cliStatusRequestSchema,
   cliUsageRequestSchema,
   isCliBridgeCleanupError,
+  type CliBridgeErrorCode,
   type CliExecStreamEvent,
 } from './protocol';
+
+const STATIC_ERROR_MESSAGES: Record<CliBridgeErrorCode, string> = {
+  unauthorized: 'Invalid or missing bridge token.',
+  forbidden: 'Request forbidden by CLI bridge policy.',
+  bad_request: 'Invalid CLI bridge request.',
+  busy: 'CLI bridge concurrency limit reached.',
+  unavailable: 'Requested CLI is unavailable on the host.',
+  start_failed: 'Failed to start CLI executable on the host.',
+  exit_failed: 'CLI execution failed on the host.',
+  output_limit: 'CLI output exceeded the allowed byte limit.',
+  protocol_error: 'CLI output violated the expected protocol.',
+  cleanup_failed: 'Host CLI cleanup failed.',
+  timeout: 'CLI execution timed out.',
+  aborted: 'CLI execution aborted.',
+};
 
 const CONTROL_BODY_LIMIT = 64 * 1024;
 const EXEC_BODY_LIMIT = 32 * 1024 * 1024;
@@ -254,14 +270,17 @@ export async function startCliBridgeServer(options: CliBridgeServerOptions): Pro
             emittedDone = true;
             const cleanupFailed = isCliBridgeCleanupError(error);
             const bridgeError = error instanceof CliBridgeError ? error : null;
+            const errorCode: CliBridgeErrorCode = cleanupFailed
+              ? 'cleanup_failed'
+              : (bridgeError?.code ?? 'exit_failed');
             writeNdjson(response, {
               type: 'done',
               ok: false,
               finalText: null,
               model: body.model ?? null,
               exitCode: bridgeError?.exitCode ?? null,
-              code: cleanupFailed ? 'cleanup_failed' : (bridgeError?.code ?? 'exit_failed'),
-              error: bridgeError ? bridgeError.message : 'CLI bridge execution failed.',
+              code: errorCode,
+              error: STATIC_ERROR_MESSAGES[errorCode],
             });
           }
         } finally {
@@ -274,21 +293,15 @@ export async function startCliBridgeServer(options: CliBridgeServerOptions): Pro
       sendJson(response, 404, { code: 'bad_request', error: 'Unknown CLI bridge route.' });
     } catch (error) {
       const status = httpStatusForError(error);
-      const code =
+      const code: CliBridgeErrorCode =
         error instanceof CliBridgeError
           ? error.code
           : error instanceof z.ZodError
             ? 'bad_request'
             : 'exit_failed';
-      const safeMessage =
-        error instanceof CliBridgeError
-          ? error.message
-          : error instanceof z.ZodError
-            ? 'Invalid CLI bridge request payload.'
-            : 'CLI bridge internal error.';
       sendJson(response, status, {
         code,
-        error: safeMessage,
+        error: STATIC_ERROR_MESSAGES[code],
       });
     } finally {
       response.off('close', onClose);

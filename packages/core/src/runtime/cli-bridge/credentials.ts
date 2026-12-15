@@ -4,6 +4,7 @@ import {
   closeSync,
   copyFileSync,
   existsSync,
+  fchmodSync,
   fstatSync,
   mkdirSync,
   mkdtempSync,
@@ -173,11 +174,11 @@ export function loadOrCreateBridgeSecret(pathname: string): Buffer {
   try {
     const fd = openSync(resolved, 'wx', 0o600);
     try {
+      fchmodSync(fd, 0o600);
       writeFileSync(fd, `${generated}\n`, { encoding: 'utf8' });
     } finally {
       closeSync(fd);
     }
-    chmodSync(resolved, 0o600);
     return Buffer.from(generated, 'utf8');
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
