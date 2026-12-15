@@ -400,6 +400,24 @@ try {
     ]);
   }
   process.stdout.write('Database storage imports work without optional native filesystem locking.\n');
+  run(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `
+    import assert from 'node:assert/strict';
+    import { createRequire } from 'node:module';
+    const require = createRequire(import.meta.url);
+    for (const api of [await import('thesidedoor-core/runtime/cli-bridge'), require('thesidedoor-core/runtime/cli-bridge')]) {
+      assert.equal(api.CLI_BRIDGE_PROTOCOL_VERSION, 1);
+      assert.deepEqual([...api.CLI_BRIDGE_PROVIDERS], ['claude-code', 'codex', 'agy']);
+      assert.equal(api.parseCodexVersion('codex-cli 0.177.4')?.supportsDocumentHttp, true);
+      assert.equal(api.resolveCliBridgeConfig({}), null);
+    }
+  `,
+  ]);
+  const bridgeHelp = run(join(directory, 'node_modules', '.bin', 'sidedoor-cli-bridge'), ['--help']);
+  assert.match(bridgeHelp, /Usage: sidedoor-cli-bridge/);
+  process.stdout.write('Installed ESM/CJS CLI bridge exports and sidedoor-cli-bridge bin passed.\n');
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

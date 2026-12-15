@@ -82,6 +82,12 @@ try {
           `Missing export ${manifest.name}: ${target}`,
         );
     }
+    for (const target of Object.values(manifest.bin ?? {})) {
+      assert.ok(
+        packed.files.some((file) => file.path === target.replace(/^\.\//, '')),
+        `Missing bin ${manifest.name}: ${target}`,
+      );
+    }
     const bytes = await readFile(join(directory, packed.filename));
     packages.set(manifest.name, {
       manifest,
