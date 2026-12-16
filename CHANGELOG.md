@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-15
+
+### Fixed
+
+- Keep Codex connected until it returns the model list and subscription usage. This prevents empty model pickers and missing usage data when Codex replies asynchronously. ([a713875](https://github.com/affromero/sidedoor/commit/a713875af71cf1063e63cb4355ec7756fdb50b42))
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
