@@ -40,6 +40,27 @@ describe('cli-bridge server and client transport', () => {
     return dir;
   }
 
+  it('releases the only control slot when Codex rejects initialization', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+if (process.argv[2] === '--version') console.log('codex-cli 0.177.4');
+else if (process.argv[2] === 'login') console.log('Logged in using ChatGPT');
+else if (process.argv[2] === 'app-server') {
+  process.stdin.resume();
+  console.log(JSON.stringify({ id: 1, error: { code: -32600, message: 'Rejected' } }));
+  setInterval(() => {}, 1000);
+}
+`,
+    );
+    const executor = new LocalCliExecutor({ commands: { codex }, controlConcurrency: 1 });
+    const result = await executor.models('codex');
+    expect(result.error).toBe('Codex model discovery failed.');
+    expect((await executor.status('codex')).readiness).toBe('ready');
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');
@@ -60,6 +81,7 @@ if (args[0] === 'login' && args[1] === 'status') {
   process.exit(0);
 }
 if (args[0] === 'app-server') {
+  process.stdin.on('end', () => process.exit(0));
   let buf = '';
   process.stdin.on('data', (chunk) => {
     buf += chunk.toString();
@@ -70,7 +92,7 @@ if (args[0] === 'app-server') {
         console.log(JSON.stringify({ id: 1, result: { userAgent: 'codex-cli/0.177.4', codexHome: process.env.CODEX_HOME } }));
       }
       if (msg.id === 2 && msg.method === 'model/list') {
-        console.log(JSON.stringify({
+        setTimeout(() => console.log(JSON.stringify({
           id: 2,
           result: {
             data: [{
@@ -81,20 +103,19 @@ if (args[0] === 'app-server') {
               supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
             }],
           },
-        }));
-        process.exit(0);
+        })), 40);
       }
       if (msg.id === 2 && msg.method === 'account/read') {
-        console.log(JSON.stringify({
+        setTimeout(() => console.log(JSON.stringify({
           id: 2,
           result: {
             account: { type: 'chatgpt', planType: 'pro' },
             workspaceRouting: { chatgptAccountId: 'acct-42' },
           },
-        }));
+        })), 40);
       }
       if (msg.id === 3 && msg.method === 'account/rateLimits/read') {
-        console.log(JSON.stringify({
+        setTimeout(() => console.log(JSON.stringify({
           id: 3,
           result: {
             accountId: 'acct-42',
@@ -106,8 +127,7 @@ if (args[0] === 'app-server') {
               },
             },
           },
-        }));
-        process.exit(0);
+        })), 40);
       }
     }
   });

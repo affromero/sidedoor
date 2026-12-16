@@ -67,22 +67,58 @@ async function runProbeCommand(
   command: string,
   args: readonly string[],
   environment: Record<string, string>,
-  options: { timeoutMs?: number; input?: string; signal?: AbortSignal } = {},
+  options: {
+    timeoutMs?: number;
+    input?: string;
+    signal?: AbortSignal;
+    replyIds?: readonly number[];
+  } = {},
 ): Promise<{ ok: boolean; stdout: string; stderr: string; startFailed: boolean }> {
   let stdout = '';
   let stderr = '';
+  const pending = new Set(options.replyIds);
+  let lineStart = 0;
   try {
     for await (const chunk of runner.stream({
       command,
       args,
       environment,
       input: options.input,
+      keepInputOpen: pending.size > 0,
       timeoutMs: options.timeoutMs ?? PROBE_TIMEOUT_MS,
       maxOutputBytes: 2 * 1024 * 1024,
       signal: options.signal,
     })) {
-      if (chunk.channel === 'stdout') stdout += chunk.text;
-      else stderr += chunk.text;
+      if (chunk.channel === 'stderr') {
+        stderr += chunk.text;
+        continue;
+      }
+      stdout += chunk.text;
+      if (!pending.size) continue;
+      // Codex may exit on EOF before outstanding JSON-RPC replies are flushed.
+      let end: number;
+      while ((end = stdout.indexOf('\n', lineStart)) !== -1) {
+        const line = stdout.slice(lineStart, end);
+        lineStart = end + 1;
+        try {
+          const reply: unknown = JSON.parse(line);
+          if (
+            reply &&
+            typeof reply === 'object' &&
+            'id' in reply &&
+            typeof reply.id === 'number' &&
+            ('result' in reply || 'error' in reply)
+          ) {
+            if (reply.id === 1 && 'error' in reply) {
+              return { ok: false, stdout: '', stderr: 'Codex initialization failed.', startFailed: false };
+            }
+            pending.delete(reply.id);
+          }
+        } catch {
+          // Ignore non-protocol output.
+        }
+      }
+      if (!pending.size) break;
     }
     return { ok: true, stdout: stdout.trim(), stderr: stderr.trim(), startFailed: false };
   } catch (error) {
@@ -265,6 +301,7 @@ async function discoverCodexAppServerModels(
   });
   const listRequest = JSON.stringify({ id: 2, method: 'model/list', params: { limit: 100 } });
   const result = await runProbeCommand(runner, command, ['app-server'], environment, {
+    replyIds: [2],
     input: `${initRequest}\n${listRequest}\n`,
     timeoutMs: 8_000,
     signal,
@@ -512,6 +549,7 @@ async function inspectCodexUsage(
   const rateLimitsRequest = JSON.stringify({ id: 3, method: 'account/rateLimits/read', params: {} });
 
   const rpc = await runProbeCommand(options.runner, command, ['app-server'], env, {
+    replyIds: [2, 3],
     input: `${initRequest}\n${accountRequest}\n${rateLimitsRequest}\n`,
     timeoutMs: USAGE_TIMEOUT_MS,
     signal: options.signal,
