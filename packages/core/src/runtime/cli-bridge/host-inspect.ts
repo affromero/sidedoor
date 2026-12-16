@@ -109,6 +109,9 @@ async function runProbeCommand(
             typeof reply.id === 'number' &&
             ('result' in reply || 'error' in reply)
           ) {
+            if (reply.id === 1 && 'error' in reply) {
+              return { ok: false, stdout: '', stderr: 'Codex initialization failed.', startFailed: false };
+            }
             pending.delete(reply.id);
           }
         } catch {

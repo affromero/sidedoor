@@ -40,6 +40,27 @@ describe('cli-bridge server and client transport', () => {
     return dir;
   }
 
+  it('releases the only control slot when Codex rejects initialization', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+if (process.argv[2] === '--version') console.log('codex-cli 0.177.4');
+else if (process.argv[2] === 'login') console.log('Logged in using ChatGPT');
+else if (process.argv[2] === 'app-server') {
+  process.stdin.resume();
+  console.log(JSON.stringify({ id: 1, error: { code: -32600, message: 'Rejected' } }));
+  setInterval(() => {}, 1000);
+}
+`,
+    );
+    const executor = new LocalCliExecutor({ commands: { codex }, controlConcurrency: 1 });
+    const result = await executor.models('codex');
+    expect(result.error).toBe('Codex model discovery failed.');
+    expect((await executor.status('codex')).readiness).toBe('ready');
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');
