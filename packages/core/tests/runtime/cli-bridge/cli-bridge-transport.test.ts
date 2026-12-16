@@ -60,6 +60,7 @@ if (args[0] === 'login' && args[1] === 'status') {
   process.exit(0);
 }
 if (args[0] === 'app-server') {
+  process.stdin.on('end', () => process.exit(0));
   let buf = '';
   process.stdin.on('data', (chunk) => {
     buf += chunk.toString();
@@ -70,7 +71,7 @@ if (args[0] === 'app-server') {
         console.log(JSON.stringify({ id: 1, result: { userAgent: 'codex-cli/0.177.4', codexHome: process.env.CODEX_HOME } }));
       }
       if (msg.id === 2 && msg.method === 'model/list') {
-        console.log(JSON.stringify({
+        setTimeout(() => console.log(JSON.stringify({
           id: 2,
           result: {
             data: [{
@@ -81,20 +82,19 @@ if (args[0] === 'app-server') {
               supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
             }],
           },
-        }));
-        process.exit(0);
+        })), 40);
       }
       if (msg.id === 2 && msg.method === 'account/read') {
-        console.log(JSON.stringify({
+        setTimeout(() => console.log(JSON.stringify({
           id: 2,
           result: {
             account: { type: 'chatgpt', planType: 'pro' },
             workspaceRouting: { chatgptAccountId: 'acct-42' },
           },
-        }));
+        })), 40);
       }
       if (msg.id === 3 && msg.method === 'account/rateLimits/read') {
-        console.log(JSON.stringify({
+        setTimeout(() => console.log(JSON.stringify({
           id: 3,
           result: {
             accountId: 'acct-42',
@@ -106,8 +106,7 @@ if (args[0] === 'app-server') {
               },
             },
           },
-        }));
-        process.exit(0);
+        })), 40);
       }
     }
   });
