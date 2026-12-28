@@ -116,6 +116,8 @@ describe('cli-bridge invocation and parsing', () => {
         'read-only',
         'mcp_servers={}',
         'web_search="disabled"',
+        'skills.bundled.enabled=false',
+        'skills.include_instructions=false',
         '-o',
         '/tmp/answer.txt',
         '--output-schema',
@@ -124,6 +126,21 @@ describe('cli-bridge invocation and parsing', () => {
         'gpt-6.3-astra',
       ]),
     );
+    const disabled = codex.args.filter((_, index) => codex.args[index - 1] === '--disable');
+    expect(disabled.sort()).toEqual([
+      'apps',
+      'goals',
+      'hooks',
+      'image_generation',
+      'multi_agent',
+      'plugins',
+      'remote_plugin',
+      'shell_snapshot',
+      'shell_tool',
+      'unified_exec',
+      'view_image',
+    ]);
+    expect(codex.args).not.toContain('--enable');
 
     const agy = buildCliInvocationSpec(
       {

@@ -14,6 +14,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
@@ -40,6 +41,8 @@ export function scrubBridgeEnvironment(
     if (key.startsWith(BRIDGE_SECRET_ENV_PREFIX)) delete env[key];
   }
   for (const key of stripKeys) delete env[key];
+  // The CLIs sign in with files of their own. None of them needs the SSH agent of the host user.
+  delete env.SSH_AUTH_SOCK;
   return env;
 }
 
@@ -82,7 +85,25 @@ export function resolveClaudeCredentialsPath(env: Readonly<Record<string, string
 }
 
 export function resolveCodexHome(env: Readonly<Record<string, string | undefined>>): string {
-  return resolve(env.CODEX_HOME?.trim() || join(homedir(), '.codex'));
+  return resolve(env.CODEX_HOME?.trim() || join(env.HOME || homedir(), '.codex'));
+}
+
+/**
+ * Codex adds the AGENTS.md, the skills and the helper agents in its home to every request, and no
+ * setting turns the first one off. So a request gets a home of its own that only links to the sign-in
+ * and the installation ID. Codex follows the link when it renews the sign-in.
+ */
+export function createCodexRequestHome(
+  env: Readonly<Record<string, string | undefined>>,
+  parentDir: string,
+): string {
+  const requestHome = join(parentDir, 'codex-home');
+  mkdirSync(requestHome, { mode: 0o700 });
+  for (const name of ['auth.json', 'installation_id']) {
+    const own = join(resolveCodexHome(env), name);
+    if (existsSync(own)) symlinkSync(own, join(requestHome, name));
+  }
+  return requestHome;
 }
 
 async function withClaudeMutex<T>(fn: () => T): Promise<T> {

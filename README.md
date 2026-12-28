@@ -217,6 +217,8 @@ Sidedoor treats Claude Code, Codex, and Antigravity (`agy`) as keyless CLI provi
 
 The application owns the process boundary, or delegates it to the shared host CLI bridge exported by `thesidedoor-core/runtime/cli-bridge` (and runnable on the host as `sidedoor-cli-bridge`). The host bridge keeps `claude`, `codex`, and `agy` executables and their OAuth logins strictly on the host, accepts only typed semantic requests over an authenticated Unix domain socket or loopback HTTP endpoint, builds locked-down read-only and no-MCP invocations, and returns normalized status, live model lists, quota usage with non-secret HMAC account bindings, and streaming NDJSON responses.
 
+Codex runs without its shell, its tools for pictures, plugins, hooks and goals, without the apps connected to the ChatGPT account and without the skills of the host. Every request gets a home of its own that only links to `auth.json` and `installation_id`, so the `AGENTS.md`, the memories and the helper agents of the host user stay out of it. The sign-in has to be in that file, which is Codex's default, or in `CODEX_API_KEY`, and Windows has to allow symbolic links. Requests fail with an error when an update of Codex no longer knows one of the features that are switched off. A new tool that a later version switches on by default is not covered (checked with Codex 0.177.4). Some models still get tools that no switch covers, such as `apply_patch` or helper agents, and those stay inside Codex's read-only sandbox. That sandbox does not keep files of the host user from being read. When text of strangers reaches Codex, run the bridge as a user of its own that has no private files.
+
 ```ts
 import {
   CliBridgeClient,
