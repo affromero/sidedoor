@@ -129,6 +129,41 @@ setInterval(() => {}, 1000);
     expect(existsSync((value as { text: string }).text)).toBe(false);
   });
 
+  it('tells a reader that stops at the failure when Codex left a process behind', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const print = (event) => console.log(JSON.stringify(event));
+// Survives the end of Codex and keeps its output open.
+const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+  detached: true,
+  stdio: ['ignore', 'inherit', 'ignore'],
+});
+print({ type: 'error', message: 'Reconnecting... 1/5' });
+print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: String(helper.pid) } });
+setInterval(() => {}, 1000);
+`,
+    );
+    const controller = new AbortController();
+    let helper = 0;
+    const run = async () => {
+      const executor = new LocalCliExecutor({ commands: { codex } });
+      const request = { provider: 'codex', prompt: 'Which color?' } as const;
+      for await (const event of executor.exec(request, controller.signal)) {
+        if (event.type === 'failure') break;
+        if (event.type === 'text') helper = Number(event.text);
+        controller.abort();
+      }
+    };
+    try {
+      await expect(run()).rejects.toMatchObject({ code: 'cleanup_failed' });
+    } finally {
+      process.kill(helper);
+    }
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');

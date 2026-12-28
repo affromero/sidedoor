@@ -351,8 +351,10 @@ export class LocalCliExecutor {
         yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));
       } catch (error) {
         const reason = decoder instanceof CodexOutputDecoder ? decoder.pendingFailure : undefined;
+        const processLeft = error instanceof ProcessExecutionError && error.code === 'cleanup_failed';
         // A reader that stopped at an event takes no other one, and waiting for it would skip the cleanup.
-        if (reason && !delivering) yield { type: 'failure', message: reason };
+        // A reader that stops at this one gets no error, and must hear of a process that is left behind.
+        if (reason && !delivering && !processLeft) yield { type: 'failure', message: reason };
         throw error;
       }
 
