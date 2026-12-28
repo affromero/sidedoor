@@ -70,7 +70,12 @@ export class CodexOutputDecoder {
 
   /** On transport failure drain measurements with requireTerminal=false, then preserve that failure. */
   *finish(requireTerminal = true): Generator<CliOutputEvent> {
-    yield* this.decode(this.lines.finish());
+    try {
+      yield* this.decode(this.lines.finish());
+    } catch (error) {
+      // A stopped process can leave half a record behind.
+      if (requireTerminal) throw error;
+    }
     if (this.terminal) return;
     if (this.unresolvedError !== undefined) yield { type: 'failure', message: this.unresolvedError };
     else if (requireTerminal) throw new CliProtocolError('CLI completion record is missing');
@@ -96,14 +101,15 @@ export class CodexOutputDecoder {
       return [{ type: 'usage', usage }];
     }
     if (event.type === 'turn.failed' || event.type === 'error') {
-      const message = event.type === 'error' ? event.message : object(event.error)?.message;
-      if (typeof message !== 'string') throw new CliProtocolError('Invalid CLI error event');
+      const reason = event.type === 'error' ? event.message : object(event.error)?.message;
+      if (typeof reason !== 'string') throw new CliProtocolError('Invalid CLI error event');
+      const message = reason.slice(-4096) || 'Codex execution failed';
       if (event.type === 'error') {
-        this.unresolvedError = message.slice(-4096);
+        this.unresolvedError = message;
         return [];
       }
       this.terminal = true;
-      return [{ type: 'failure', message: message.slice(-4096) }];
+      return [{ type: 'failure', message }];
     }
     const item = object(event.item);
     if (

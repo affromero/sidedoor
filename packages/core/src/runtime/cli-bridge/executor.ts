@@ -323,25 +323,31 @@ export class LocalCliExecutor {
         }
       };
 
-      for await (const chunk of this.execRunner.stream({
-        command,
-        args: spec.args,
-        cwd: workDir,
-        environment: env,
-        input: spec.stdin,
-        signal,
-        timeoutMs,
-        maxOutputBytes: Math.max(maxOutputBytes, 16 * 1024 * 1024),
-      })) {
-        if (chunk.channel === 'stderr') {
-          stderr = (stderr + chunk.text).slice(-4096);
-          continue;
+      try {
+        for await (const chunk of this.execRunner.stream({
+          command,
+          args: spec.args,
+          cwd: workDir,
+          environment: env,
+          input: spec.stdin,
+          signal,
+          timeoutMs,
+          maxOutputBytes: Math.max(maxOutputBytes, 16 * 1024 * 1024),
+        })) {
+          if (chunk.channel === 'stderr') {
+            stderr = (stderr + chunk.text).slice(-4096);
+            continue;
+          }
+          if (request.provider === 'agy' && !agyConversationId) {
+            const match = AGY_CONVERSATION_ID_PATTERN.exec(chunk.text);
+            if (match?.[1]) agyConversationId = match[1];
+          }
+          yield* handleEvents(decoder.push(chunk.text));
         }
-        if (request.provider === 'agy' && !agyConversationId) {
-          const match = AGY_CONVERSATION_ID_PATTERN.exec(chunk.text);
-          if (match?.[1]) agyConversationId = match[1];
-        }
-        yield* handleEvents(decoder.push(chunk.text));
+      } catch (error) {
+        // The decoder can still hold the error that Codex reported before it stopped.
+        if (decoder instanceof CodexOutputDecoder) yield* handleEvents(decoder.finish(false));
+        throw error;
       }
       finished = true;
       yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));

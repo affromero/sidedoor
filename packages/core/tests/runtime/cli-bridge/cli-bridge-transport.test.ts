@@ -82,6 +82,26 @@ require('node:fs').writeFileSync(process.argv[process.argv.indexOf('-o') + 1], '
     expect(events.at(-1)).toMatchObject({ ok: true, finalText: 'Red' });
   });
 
+  it('passes on the reason that Codex gave before it stopped', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+console.log(JSON.stringify({ type: 'error', message: 'usage limit reached' }));
+process.exitCode = 1;
+`,
+    );
+    const events: unknown[] = [];
+    const run = async () => {
+      const executor = new LocalCliExecutor({ commands: { codex } });
+      for await (const event of executor.exec({ provider: 'codex', prompt: 'Which color?' }))
+        events.push(event);
+    };
+    await expect(run()).rejects.toMatchObject({ code: 'exit_failed', exitCode: 1 });
+    expect(events).toEqual([{ type: 'failure', message: 'usage limit reached' }]);
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');

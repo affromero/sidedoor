@@ -79,6 +79,25 @@ it.each([true, false])('reports the last error of a run that ends without comple
   ]);
 });
 
+it('reports the error of a stopped process that left half a record', () => {
+  const decoder = new CodexOutputDecoder();
+  const wire = line({ type: 'error', message: 'usage limit reached' }) + '{"type":"item.comp';
+  expect([...decoder.push(wire), ...decoder.finish(false)]).toEqual([
+    { type: 'failure', message: 'usage limit reached' },
+  ]);
+});
+
+it.each([
+  { type: 'error', message: '' },
+  { type: 'turn.failed', error: { message: '' } },
+])('names a failure whose $type event has no text', (event) => {
+  const decoder = new CodexOutputDecoder();
+  expect([...decoder.push(line(answer) + line(event)), ...decoder.finish()]).toEqual([
+    { type: 'text', text: answer.item.text },
+    { type: 'failure', message: 'Codex execution failed' },
+  ]);
+});
+
 it('delivers measured usage before rejecting malformed trailing output', () => {
   const decoder = new CodexOutputDecoder();
   const events: CliOutputEvent[] = [];
