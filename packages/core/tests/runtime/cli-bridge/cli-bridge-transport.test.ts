@@ -61,6 +61,27 @@ else if (process.argv[2] === 'app-server') {
     expect((await executor.status('codex')).readiness).toBe('ready');
   });
 
+  it('returns the answer of a Codex run that lost its connection for a moment', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const print = (event) => console.log(JSON.stringify(event));
+print({ type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion)' });
+print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Red' } });
+print({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 5 } });
+require('node:fs').writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'Red');
+`,
+    );
+    const events = [];
+    const executor = new LocalCliExecutor({ commands: { codex } });
+    for await (const event of executor.exec({ provider: 'codex', prompt: 'Which color?' }))
+      events.push(event);
+    expect(events.map((event) => event.type)).toEqual(['text', 'usage', 'done']);
+    expect(events.at(-1)).toMatchObject({ ok: true, finalText: 'Red' });
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');
