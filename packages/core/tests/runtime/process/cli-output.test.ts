@@ -79,10 +79,12 @@ it.each([true, false])('reports the last error of a run that ends without comple
   ]);
 });
 
-it('reports the error of a stopped process that left half a record', () => {
+it('keeps the reason of a failed turn that names none itself', () => {
   const decoder = new CodexOutputDecoder();
-  const wire = line({ type: 'error', message: 'usage limit reached' }) + '{"type":"item.comp';
-  expect([...decoder.push(wire), ...decoder.finish(false)]).toEqual([
+  const wire =
+    line({ type: 'error', message: 'usage limit reached' }) +
+    line({ type: 'turn.failed', error: { message: '' } });
+  expect([...decoder.push(wire), ...decoder.finish()]).toEqual([
     { type: 'failure', message: 'usage limit reached' },
   ]);
 });

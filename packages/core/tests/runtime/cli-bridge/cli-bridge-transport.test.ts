@@ -82,14 +82,19 @@ require('node:fs').writeFileSync(process.argv[process.argv.indexOf('-o') + 1], '
     expect(events.at(-1)).toMatchObject({ ok: true, finalText: 'Red' });
   });
 
-  it('passes on the reason that Codex gave before it stopped', async () => {
+  it.each([
+    { name: 'stops with an error code', rest: '', exitCode: 1, code: 'exit_failed' },
+    { name: 'stops within a record', rest: '{"type":"item.comp', exitCode: 1, code: 'exit_failed' },
+    { name: 'ends within a record', rest: '{"type":"item.comp', exitCode: 0, code: 'protocol_error' },
+  ])('passes on the reason of a Codex run that $name', async ({ rest, exitCode, code }) => {
     const dir = await createSandbox();
     const codex = await makeExecutable(
       dir,
       'codex',
       `
 console.log(JSON.stringify({ type: 'error', message: 'usage limit reached' }));
-process.exitCode = 1;
+process.stdout.write('${rest}');
+process.exitCode = ${exitCode};
 `,
     );
     const events: unknown[] = [];
@@ -98,7 +103,7 @@ process.exitCode = 1;
       for await (const event of executor.exec({ provider: 'codex', prompt: 'Which color?' }))
         events.push(event);
     };
-    await expect(run()).rejects.toMatchObject({ code: 'exit_failed', exitCode: 1 });
+    await expect(run()).rejects.toMatchObject({ code });
     expect(events).toEqual([{ type: 'failure', message: 'usage limit reached' }]);
   });
 

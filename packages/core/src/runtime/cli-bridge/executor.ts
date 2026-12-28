@@ -344,13 +344,13 @@ export class LocalCliExecutor {
           }
           yield* handleEvents(decoder.push(chunk.text));
         }
+        finished = true;
+        yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));
       } catch (error) {
-        // The decoder can still hold the error that Codex reported before it stopped.
-        if (decoder instanceof CodexOutputDecoder) yield* handleEvents(decoder.finish(false));
+        const reason = decoder instanceof CodexOutputDecoder ? decoder.pendingFailure : undefined;
+        if (reason) yield { type: 'failure', message: reason };
         throw error;
       }
-      finished = true;
-      yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));
 
       if (terminalFailure) {
         throw new CliBridgeError('exit_failed', `${request.provider}: ${terminalFailure}`);
