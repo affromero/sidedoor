@@ -61,6 +61,109 @@ else if (process.argv[2] === 'app-server') {
     expect((await executor.status('codex')).readiness).toBe('ready');
   });
 
+  it('returns the answer of a Codex run that lost its connection for a moment', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const print = (event) => console.log(JSON.stringify(event));
+print({ type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion)' });
+print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Red' } });
+print({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 5 } });
+require('node:fs').writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'Red');
+`,
+    );
+    const events = [];
+    const executor = new LocalCliExecutor({ commands: { codex } });
+    for await (const event of executor.exec({ provider: 'codex', prompt: 'Which color?' }))
+      events.push(event);
+    expect(events.map((event) => event.type)).toEqual(['text', 'usage', 'done']);
+    expect(events.at(-1)).toMatchObject({ ok: true, finalText: 'Red' });
+  });
+
+  it.each([
+    { name: 'stops with an error code', rest: '', exitCode: 1, code: 'exit_failed' },
+    { name: 'stops within a record', rest: '{"type":"item.comp', exitCode: 1, code: 'exit_failed' },
+    { name: 'ends within a record', rest: '{"type":"item.comp', exitCode: 0, code: 'protocol_error' },
+  ])('passes on the reason of a Codex run that $name', async ({ rest, exitCode, code }) => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+console.log(JSON.stringify({ type: 'error', message: 'usage limit reached' }));
+process.stdout.write('${rest}');
+process.exitCode = ${exitCode};
+`,
+    );
+    const events: unknown[] = [];
+    const run = async () => {
+      const executor = new LocalCliExecutor({ commands: { codex } });
+      for await (const event of executor.exec({ provider: 'codex', prompt: 'Which color?' }))
+        events.push(event);
+    };
+    await expect(run()).rejects.toMatchObject({ code });
+    expect(events).toEqual([{ type: 'failure', message: 'usage limit reached' }]);
+  });
+
+  it('cleans up after a reader that fails while Codex reconnects', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const print = (event) => console.log(JSON.stringify(event));
+print({ type: 'error', message: 'Reconnecting... 1/5' });
+print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: process.cwd() } });
+setInterval(() => {}, 1000);
+`,
+    );
+    const events = new LocalCliExecutor({ commands: { codex } }).exec({
+      provider: 'codex',
+      prompt: 'Where?',
+    });
+    const { value } = await events.next();
+    expect(value).toEqual({ type: 'text', text: expect.stringContaining('sidedoor-cli-work-') });
+    await expect(events.throw(new Error('reader failed'))).rejects.toThrow('reader failed');
+    expect(existsSync((value as { text: string }).text)).toBe(false);
+  });
+
+  it('tells a reader that stops at the failure when Codex left a process behind', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const print = (event) => console.log(JSON.stringify(event));
+// Survives the end of Codex and keeps its output open.
+const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+  detached: true,
+  stdio: ['ignore', 'inherit', 'ignore'],
+});
+print({ type: 'error', message: 'Reconnecting... 1/5' });
+print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: String(helper.pid) } });
+setInterval(() => {}, 1000);
+`,
+    );
+    const controller = new AbortController();
+    let helper = 0;
+    const run = async () => {
+      const executor = new LocalCliExecutor({ commands: { codex } });
+      const request = { provider: 'codex', prompt: 'Which color?' } as const;
+      for await (const event of executor.exec(request, controller.signal)) {
+        if (event.type === 'failure') break;
+        if (event.type === 'text') helper = Number(event.text);
+        controller.abort();
+      }
+    };
+    try {
+      await expect(run()).rejects.toMatchObject({ code: 'cleanup_failed' });
+    } finally {
+      process.kill(helper);
+    }
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');

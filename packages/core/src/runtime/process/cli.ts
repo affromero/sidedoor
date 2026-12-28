@@ -57,9 +57,16 @@ class CliLines {
 export class CodexOutputDecoder {
   private readonly lines: CliLines;
   private terminal = false;
+  /** Codex also reports a lost connection as an error, reconnects and completes the turn. */
+  private unresolvedError: string | undefined;
   private readonly messages = new Set<string>();
   constructor(maximumLineChars = 16 * 1024 * 1024) {
     this.lines = new CliLines(maximumLineChars);
+  }
+
+  /** The last error while the turn is open. It is the reason when the process stops now. */
+  get pendingFailure(): string | undefined {
+    return this.terminal ? undefined : this.unresolvedError;
   }
 
   *push(text: string): Generator<CliOutputEvent> {
@@ -69,7 +76,9 @@ export class CodexOutputDecoder {
   /** On transport failure drain measurements with requireTerminal=false, then preserve that failure. */
   *finish(requireTerminal = true): Generator<CliOutputEvent> {
     yield* this.decode(this.lines.finish());
-    if (requireTerminal && !this.terminal) throw new CliProtocolError('CLI completion record is missing');
+    if (this.terminal) return;
+    if (this.unresolvedError !== undefined) yield { type: 'failure', message: this.unresolvedError };
+    else if (requireTerminal) throw new CliProtocolError('CLI completion record is missing');
   }
 
   private decode(line: string): CliOutputEvent[] {
@@ -92,10 +101,15 @@ export class CodexOutputDecoder {
       return [{ type: 'usage', usage }];
     }
     if (event.type === 'turn.failed' || event.type === 'error') {
-      this.terminal = event.type === 'turn.failed';
-      const message = event.type === 'error' ? event.message : object(event.error)?.message;
-      if (typeof message !== 'string') throw new CliProtocolError('Invalid CLI error event');
-      return [{ type: 'failure', message: message.slice(-4096) }];
+      const reason = event.type === 'error' ? event.message : object(event.error)?.message;
+      if (typeof reason !== 'string') throw new CliProtocolError('Invalid CLI error event');
+      const message = reason.slice(-4096) || this.unresolvedError || 'Codex execution failed';
+      if (event.type === 'error') {
+        this.unresolvedError = message;
+        return [];
+      }
+      this.terminal = true;
+      return [{ type: 'failure', message }];
     }
     const item = object(event.item);
     if (

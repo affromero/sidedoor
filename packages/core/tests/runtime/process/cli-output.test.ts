@@ -55,9 +55,48 @@ it('preserves actionable JSON failures without emitting tool payloads', () => {
         line({ type: 'turn.failed', error: { message: 'quota exceeded' } }),
     ),
     ...decoder.finish(),
-  ]).toEqual([
+  ]).toEqual([{ type: 'failure', message: 'quota exceeded' }]);
+});
+
+const reconnecting = { type: 'error', message: 'Reconnecting... 1/5' };
+
+it('keeps an answer that arrives after a lost connection', () => {
+  const decoder = new CodexOutputDecoder();
+  expect([
+    ...decoder.push(line(reconnecting) + line(answer) + line(completed)),
+    ...decoder.finish(),
+  ]).toMatchObject([
+    { type: 'text', text: answer.item.text },
+    { type: 'usage', usage: { inputTokens: 100, outputTokens: 30 } },
+  ]);
+});
+
+it.each([true, false])('reports the last error of a run that ends without completion', (requireTerminal) => {
+  const decoder = new CodexOutputDecoder();
+  const wire = line(reconnecting) + line({ type: 'error', message: 'usage limit reached' });
+  expect([...decoder.push(wire), ...decoder.finish(requireTerminal)]).toEqual([
     { type: 'failure', message: 'usage limit reached' },
-    { type: 'failure', message: 'quota exceeded' },
+  ]);
+});
+
+it('keeps the reason of a failed turn that names none itself', () => {
+  const decoder = new CodexOutputDecoder();
+  const wire =
+    line({ type: 'error', message: 'usage limit reached' }) +
+    line({ type: 'turn.failed', error: { message: '' } });
+  expect([...decoder.push(wire), ...decoder.finish()]).toEqual([
+    { type: 'failure', message: 'usage limit reached' },
+  ]);
+});
+
+it.each([
+  { type: 'error', message: '' },
+  { type: 'turn.failed', error: { message: '' } },
+])('names a failure whose $type event has no text', (event) => {
+  const decoder = new CodexOutputDecoder();
+  expect([...decoder.push(line(answer) + line(event)), ...decoder.finish()]).toEqual([
+    { type: 'text', text: answer.item.text },
+    { type: 'failure', message: 'Codex execution failed' },
   ]);
 });
 

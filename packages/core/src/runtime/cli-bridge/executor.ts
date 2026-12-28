@@ -308,8 +308,10 @@ export class LocalCliExecutor {
             ? new AgyOutputDecoder({ maximumLineChars: maxOutputBytes })
             : new ClaudeOutputDecoder({ maximumLineChars: maxOutputBytes });
 
+      let delivering = false;
       const handleEvents = function* (events: Iterable<CliOutputEvent>): Generator<CliExecStreamEvent> {
         for (const event of events) {
+          delivering = true;
           if (event.type === 'text') {
             streamedText += event.text;
             yield { type: 'text', text: event.text };
@@ -320,31 +322,41 @@ export class LocalCliExecutor {
             terminalFailure = event.message;
             yield { type: 'failure', message: event.message };
           }
+          delivering = false;
         }
       };
 
-      for await (const chunk of this.execRunner.stream({
-        command,
-        args: spec.args,
-        cwd: workDir,
-        environment: env,
-        input: spec.stdin,
-        signal,
-        timeoutMs,
-        maxOutputBytes: Math.max(maxOutputBytes, 16 * 1024 * 1024),
-      })) {
-        if (chunk.channel === 'stderr') {
-          stderr = (stderr + chunk.text).slice(-4096);
-          continue;
+      try {
+        for await (const chunk of this.execRunner.stream({
+          command,
+          args: spec.args,
+          cwd: workDir,
+          environment: env,
+          input: spec.stdin,
+          signal,
+          timeoutMs,
+          maxOutputBytes: Math.max(maxOutputBytes, 16 * 1024 * 1024),
+        })) {
+          if (chunk.channel === 'stderr') {
+            stderr = (stderr + chunk.text).slice(-4096);
+            continue;
+          }
+          if (request.provider === 'agy' && !agyConversationId) {
+            const match = AGY_CONVERSATION_ID_PATTERN.exec(chunk.text);
+            if (match?.[1]) agyConversationId = match[1];
+          }
+          yield* handleEvents(decoder.push(chunk.text));
         }
-        if (request.provider === 'agy' && !agyConversationId) {
-          const match = AGY_CONVERSATION_ID_PATTERN.exec(chunk.text);
-          if (match?.[1]) agyConversationId = match[1];
-        }
-        yield* handleEvents(decoder.push(chunk.text));
+        finished = true;
+        yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));
+      } catch (error) {
+        const reason = decoder instanceof CodexOutputDecoder ? decoder.pendingFailure : undefined;
+        const processLeft = error instanceof ProcessExecutionError && error.code === 'cleanup_failed';
+        // A reader that stopped at an event takes no other one, and waiting for it would skip the cleanup.
+        // A reader that stops at this one gets no error, and must hear of a process that is left behind.
+        if (reason && !delivering && !processLeft) yield { type: 'failure', message: reason };
+        throw error;
       }
-      finished = true;
-      yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));
 
       if (terminalFailure) {
         throw new CliBridgeError('exit_failed', `${request.provider}: ${terminalFailure}`);
