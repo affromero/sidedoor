@@ -107,6 +107,28 @@ process.exitCode = ${exitCode};
     expect(events).toEqual([{ type: 'failure', message: 'usage limit reached' }]);
   });
 
+  it('cleans up after a reader that fails while Codex reconnects', async () => {
+    const dir = await createSandbox();
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const print = (event) => console.log(JSON.stringify(event));
+print({ type: 'error', message: 'Reconnecting... 1/5' });
+print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: process.cwd() } });
+setInterval(() => {}, 1000);
+`,
+    );
+    const events = new LocalCliExecutor({ commands: { codex } }).exec({
+      provider: 'codex',
+      prompt: 'Where?',
+    });
+    const { value } = await events.next();
+    expect(value).toEqual({ type: 'text', text: expect.stringContaining('sidedoor-cli-work-') });
+    await expect(events.throw(new Error('reader failed'))).rejects.toThrow('reader failed');
+    expect(existsSync((value as { text: string }).text)).toBe(false);
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');

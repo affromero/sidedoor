@@ -308,8 +308,10 @@ export class LocalCliExecutor {
             ? new AgyOutputDecoder({ maximumLineChars: maxOutputBytes })
             : new ClaudeOutputDecoder({ maximumLineChars: maxOutputBytes });
 
+      let delivering = false;
       const handleEvents = function* (events: Iterable<CliOutputEvent>): Generator<CliExecStreamEvent> {
         for (const event of events) {
+          delivering = true;
           if (event.type === 'text') {
             streamedText += event.text;
             yield { type: 'text', text: event.text };
@@ -320,6 +322,7 @@ export class LocalCliExecutor {
             terminalFailure = event.message;
             yield { type: 'failure', message: event.message };
           }
+          delivering = false;
         }
       };
 
@@ -348,7 +351,8 @@ export class LocalCliExecutor {
         yield* handleEvents(decoder.finish(request.provider !== 'claude-code'));
       } catch (error) {
         const reason = decoder instanceof CodexOutputDecoder ? decoder.pendingFailure : undefined;
-        if (reason) yield { type: 'failure', message: reason };
+        // A reader that stopped at an event takes no other one, and waiting for it would skip the cleanup.
+        if (reason && !delivering) yield { type: 'failure', message: reason };
         throw error;
       }
 
