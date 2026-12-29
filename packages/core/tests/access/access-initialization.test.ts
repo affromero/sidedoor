@@ -112,6 +112,9 @@ describe('access initialization', () => {
       },
     ];
     const householdPasswordHash = importPasswordHash(unversionedPassword('household password', 16384));
+    await store.transact((state) => {
+      state.failures.push({ key: 'rate:household', count: 10, expiresAt: service.now() + 60_000 });
+    });
     await initializeAccess(store, 'imported-passwords', {
       mode: 'household',
       principals,

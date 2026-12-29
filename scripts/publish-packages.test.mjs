@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { publishPackages } from './publish-packages.mjs';
+import { publishPackages, requireTrustedPublisher } from './publish-packages.mjs';
 
 const execute = promisify(execFile);
 async function fixture(t) {
@@ -37,7 +37,6 @@ async function fixture(t) {
   const published = new Map();
   const writes = [];
   const npm = async (args) => {
-    if (args[0] === 'whoami') return JSON.stringify('release-test-owner');
     if (args[0] === 'view') {
       if (published.has(args[1])) return JSON.stringify(published.get(args[1]));
       throw Object.assign(new Error('Registry lookup failed'), {
@@ -46,6 +45,7 @@ async function fixture(t) {
     }
     assert.equal(args[0], 'publish');
     assert.ok(args.includes('--provenance'));
+    assert.ok(args.includes('--ignore-scripts'));
     const artifact = artifacts.find((item) => item.filename === basename(args[1]));
     assert.ok(artifact);
     assert.equal(args[1], join(directory, artifact.filename));
@@ -59,6 +59,32 @@ async function fixture(t) {
   };
   return { directory, artifacts, published, writes, npm, report: () => {} };
 }
+
+test('only the tagged release workflow can request a publishing identity', () => {
+  const release = {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REPOSITORY: 'affromero/sidedoor',
+    GITHUB_EVENT_NAME: 'push',
+    GITHUB_REF: 'refs/tags/v1.0.0',
+    GITHUB_WORKFLOW_REF: 'affromero/sidedoor/.github/workflows/release.yml@refs/tags/v1.0.0',
+    ACTIONS_ID_TOKEN_REQUEST_URL: 'https://issuer.example.test',
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fixture',
+  };
+  requireTrustedPublisher('v1.0.0', release);
+  for (const change of [
+    { GITHUB_ACTIONS: 'false' },
+    { GITHUB_REPOSITORY: 'example/fork' },
+    { GITHUB_EVENT_NAME: 'pull_request' },
+    { GITHUB_REF: 'refs/heads/main' },
+    { GITHUB_WORKFLOW_REF: 'affromero/sidedoor/.github/workflows/check.yml@refs/tags/v1.0.0' },
+    { ACTIONS_ID_TOKEN_REQUEST_URL: undefined },
+    { ACTIONS_ID_TOKEN_REQUEST_TOKEN: '' },
+    { NODE_AUTH_TOKEN: 'fixture' },
+    { NPM_TOKEN: 'fixture' },
+  ])
+    assert.throws(() => requireTrustedPublisher('v1.0.0', { ...release, ...change }));
+  assert.throws(() => requireTrustedPublisher('v1.0.1', release));
+});
 
 test('publishes the verified archives and resumes a partial release without repeating earlier publication', async (t) => {
   const f = await fixture(t);

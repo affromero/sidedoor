@@ -29,6 +29,130 @@ async function fixture(mode: 'household' | 'individual' = 'individual') {
   return { store, service, claim, owner };
 }
 
+describe('household password limits', () => {
+  const password = 'correct horse battery staple';
+  const client = '192.0.2.7';
+  const enter = (service: AccessService, value: string, source = client) =>
+    service.enterHousehold(value, undefined, undefined, source);
+
+  it('does not spend attempts before household sign-in is configured', async () => {
+    const { service, store } = await fixture();
+    await expect(enter(service, password)).rejects.toMatchObject({ code: 'unauthorized' });
+    expect((await store.read()).failures).toEqual([]);
+  });
+
+  it('releases a verified attempt if session capacity prevents admission', async () => {
+    const { service, store } = await fixture('household');
+    await expect(enter(service, 'wrong')).rejects.toMatchObject({ code: 'unauthorized' });
+    const { failures } = await store.read();
+    await store.transact((state) => {
+      const setup = state.sessions[0]!;
+      state.sessions = Array.from({ length: 1000 }, (_, i) => ({ ...setup, id: tokenHash(String(i)) }));
+    });
+    await expect(enter(service, password)).rejects.toMatchObject({ code: 'rate_limited' });
+    expect((await store.read()).failures).toEqual(failures);
+  });
+
+  it.each([4, 9])('reserves the last attempt atomically after %i failures', async (count) => {
+    const { service, store } = await fixture('household');
+    for (let i = 0; i < count; i++) {
+      await expect(enter(service, 'wrong', i < 4 ? client : '192.0.2.8')).rejects.toMatchObject({
+        code: 'unauthorized',
+      });
+    }
+    const peer = new AccessService({ store });
+    const results = await Promise.allSettled([enter(service, 'wrong'), enter(peer, 'wrong')]);
+    expect(results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.objectContaining({ code: 'unauthorized' }),
+        }),
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.objectContaining({ code: 'rate_limited' }),
+        }),
+      ]),
+    );
+    expect((await store.read()).failures).toMatchObject([{ count: count + 1 }]);
+    const other = enter(peer, password, '192.0.2.99');
+    if (count === 4) await expect(other).resolves.toBeTypeOf('string');
+    else await expect(other).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
+  it('preserves older failures when upgrading a password and clears them on operator reset', async () => {
+    const { service, store } = await fixture('household');
+    const expiresAt = service.now() + 60_000;
+    await store.transact((state) => {
+      state.householdPasswordHash = state.householdPasswordHash!.replace('scrypt:32768:', 'scrypt:imported:');
+      state.failures.push({ key: 'rate:household', count: 9, expiresAt });
+    });
+    const session = await enter(service, password);
+    expect((await service.authenticate(session)).principal).toBeNull();
+    expect(await store.read()).toMatchObject({
+      householdPasswordHash: expect.stringMatching(/^scrypt:32768:/),
+      failures: [{ key: 'rate:household', count: 9, expiresAt }],
+    });
+    await expect(enter(service, 'wrong')).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(enter(service, password, '192.0.2.9')).rejects.toMatchObject({ code: 'rate_limited' });
+    await service.resetHouseholdPasswordForOperator('a fresh household secret');
+    await expect(enter(service, 'a fresh household secret')).resolves.toBeTypeOf('string');
+    expect((await store.read()).failures).toEqual([]);
+  });
+
+  it('keeps the shared failure table bounded and admits a new window when a row expires', async () => {
+    const { store } = await fixture('household');
+    let now = Date.now();
+    const service = new AccessService({ store, now: () => now });
+    await store.transact((state) => {
+      state.failures = Array.from({ length: 1000 }, (_, i) => ({
+        key: `rate:password:user-${i}`,
+        count: 1,
+        expiresAt: now + 1001 + i * 1000,
+      }));
+    });
+    await expect(enter(service, password)).rejects.toMatchObject({ code: 'rate_limited', retryAfter: 2 });
+    now += 1001;
+    await expect(enter(service, 'wrong')).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(enter(service, password, '192.0.2.8')).resolves.toBeTypeOf('string');
+    expect((await store.read()).failures).toHaveLength(1000);
+  });
+
+  it.each(['same window', 'new window', 'password reset'])(
+    'keeps a later failure when an earlier verification finishes after a delay (%s)',
+    async (scenario) => {
+      const { store } = await fixture('household');
+      let now = Date.now();
+      const other = new AccessService({ store, now: () => now });
+      let pending = true;
+      const delayed = new AccessService({
+        now: () => now,
+        store: {
+          read: () => store.read(),
+          async transact(operation) {
+            const result = await store.transact(operation);
+            if (pending) {
+              pending = false;
+              if (scenario === 'new window') now += 900_000;
+              if (scenario === 'password reset')
+                await other.resetHouseholdPasswordForOperator('a different password');
+              await expect(enter(other, 'wrong')).rejects.toMatchObject({ code: 'unauthorized' });
+            }
+            return result;
+          },
+        },
+      });
+      const first = enter(delayed, password);
+      if (scenario === 'password reset') await expect(first).rejects.toMatchObject({ code: 'unauthorized' });
+      else await expect(first).resolves.toBeTypeOf('string');
+      expect((await store.read()).failures).toMatchObject([{ count: 1, expiresAt: now + 900_000 }]);
+      for (let i = 0; i < 4; i++)
+        await expect(enter(other, 'wrong')).rejects.toMatchObject({ code: 'unauthorized' });
+      await expect(enter(other, 'wrong')).rejects.toMatchObject({ code: 'rate_limited' });
+    },
+  );
+});
+
 describe('instance access', () => {
   it('uses the owner claim password as the household gate without a second setup step', async () => {
     const { service, store, owner } = await fixture('household');

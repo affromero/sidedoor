@@ -296,6 +296,8 @@ Import `thesidedoor/styles.css` for the shared settings layout. Set `showRecover
 
 The [`access` modules](https://github.com/affromero/sidedoor/tree/main/packages/core/src/access) and [HTTP contract](https://github.com/affromero/sidedoor/blob/main/packages/core/src/access/transport/http.ts) show how to mount this flow. Public hosted apps that need separate account login can opt in with `allowPrincipalAccessInHousehold`.
 
+Reuse one access service across requests. The HTTP handler allows 60 password sign-in attempts per minute per service. Pass a verified client address as the third argument to limit that address to 10 attempts per minute. Only trust forwarding headers that your proxy overwrites. In a 15-minute window, the shared password allows five failures per verified network and ten across the household. People on the same Wi-Fi can share a limit. Passkeys stay available. See [password login throttling](packages/core/README.md#password-login-throttling).
+
 ## Choose storage
 
 Local filesystem storage is a production option alongside R2 and S3. Every backend uses the same ownership, migration, and deletion model.

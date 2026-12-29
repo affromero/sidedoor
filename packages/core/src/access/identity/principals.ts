@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AccessError, AccessService, rateLimitKey } from '../core/service';
+import { AccessError, AccessService, clearHouseholdAttempts, rateLimitKey } from '../core/service';
 import { hashPassword } from '../core/password';
 import { hasAccessErrorBrand } from '../core/error-brand';
 import type { AccessState, Principal } from '../core/state';
@@ -81,6 +81,7 @@ export class PrincipalManagement {
       if (state.mode === 'household' && !this.access.allowPrincipalAccessInHousehold) {
         if (principal.role !== 'owner') throw new AccessError('forbidden');
         state.householdPasswordHash = encoded;
+        clearHouseholdAttempts(state);
         state.householdEpoch++;
         state.passkeys = state.passkeys.filter((key) => key.scope !== 'household');
         state.sessions = [];
