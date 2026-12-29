@@ -82,6 +82,14 @@ async function fixture(origin = 'https://private.example', now = Date.now) {
   return { access, claim, handle, post };
 }
 describe('browser access endpoints', () => {
+  it('still requires a name unless the server explicitly selects a password pair', async () => {
+    const { post, access, claim } = await fixture();
+    const password = 'owner password for testing';
+    await access.claimOwner(claim, 'Owner', password, 'individual');
+    expect((await post('login', { password, ownerId: 'a', memberId: 'b' })).status).toBe(400);
+    expect((await post('login', { name: 'Owner', password })).status).toBe(200);
+  });
+
   it('keeps five household attempts for other networks and expires both limits together', async () => {
     let time = Date.now();
     const { access, claim, post } = await fixture(undefined, () => time);

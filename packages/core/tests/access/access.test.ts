@@ -38,6 +38,10 @@ describe('household password limits', () => {
   it('does not spend attempts before household sign-in is configured', async () => {
     const { service, store } = await fixture();
     await expect(enter(service, password)).rejects.toMatchObject({ code: 'unauthorized' });
+    const paired = new AccessService({ store, allowPrincipalAccessInHousehold: true });
+    await expect(
+      paired.loginHouseholdPrincipal(password, { ownerId: 'a', memberId: 'b' }),
+    ).rejects.toMatchObject({ code: 'unauthorized' });
     expect((await store.read()).failures).toEqual([]);
   });
 

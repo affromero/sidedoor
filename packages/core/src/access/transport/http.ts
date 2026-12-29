@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { readRequestBytes, RequestBodyTooLargeError } from '../../runtime/process/request';
-import { AccessError, AccessService, newToken, isAccessError } from '../core/service';
+import {
+  AccessError,
+  AccessService,
+  newToken,
+  isAccessError,
+  type HouseholdPasswordPair,
+} from '../core/service';
 import { PasskeyService } from '../passkey/passkeys';
 import { PasskeyManagement } from '../passkey/passkey-management';
 import { PASSWORD_INPUT_MAX_BYTES } from '../core/password';
@@ -34,6 +40,8 @@ export interface AccessHttpOptions {
   allowOriginlessJsonClients?: boolean;
   name: string;
   cookieName?: string;
+  /** Use a fixed owner and member for login instead of a caller-supplied name. */
+  householdPasswordPair?: HouseholdPasswordPair;
   devices?: Pick<DeviceService, 'list' | 'issuePairing' | 'revoke'>;
   profiles?: HouseholdProfileService;
 }
@@ -47,6 +55,7 @@ const loginSchema = z.object({
   password: passwordInput,
   deviceName: z.string().max(100).optional(),
 });
+const pairedLoginSchema = loginSchema.omit({ name: true });
 const claimSchema = z.object({
   token: text,
   name: text,
@@ -149,6 +158,7 @@ function loginRetryAfter(access: AccessService, client?: string): number {
 
 /** Mount beneath an application-owned route. Authenticated mutation checks also run in the service. */
 export function createAccessHandler(options: AccessHttpOptions) {
+  const pair = options.householdPasswordPair && { ...options.householdPasswordPair };
   const credentials = new PasskeyManagement(options.access);
   const invitations = new InvitationService(options.access);
   const cookieName = options.cookieName ?? 'sidedoor_session';
@@ -371,6 +381,12 @@ export function createAccessHandler(options: AccessHttpOptions) {
         return reply({ ok: true });
       }
       if (action === 'login') {
+        if (pair) {
+          const { password, deviceName } = pairedLoginSchema.parse(body);
+          return await signedIn(
+            await options.access.loginHouseholdPrincipal(password, pair, { deviceName, clientAddress }),
+          );
+        }
         const input = loginSchema.parse(body);
         return await signedIn(await options.access.login(input.name, input.password, input.deviceName));
       }
@@ -514,7 +530,11 @@ export function createAccessHandler(options: AccessHttpOptions) {
       if (hasAccessErrorBrand(error, 'password_policy')) return reply({ error: 'invalid_password' }, 400);
       if (isAccessError(error)) {
         const response = reply({ error: error.code }, accessErrorStatus(error));
-        if (action === 'household' && error.code === 'rate_limited' && error.retryAfter)
+        if (
+          (action === 'household' || (action === 'login' && pair)) &&
+          error.code === 'rate_limited' &&
+          error.retryAfter
+        )
           response.headers.set('Retry-After', String(error.retryAfter));
         return response;
       }

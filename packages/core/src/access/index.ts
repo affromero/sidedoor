@@ -6,7 +6,7 @@ export {
   tokenHash,
   transitionAccessMode,
 } from './core/service';
-export type { AccessOptions, AuthenticatedSession } from './core/service';
+export type { AccessOptions, AuthenticatedSession, HouseholdPasswordPair } from './core/service';
 export { PasskeyService } from './passkey/passkeys';
 export { PasskeyManagement } from './passkey/passkey-management';
 export { HouseholdProfileService } from './identity/profiles';

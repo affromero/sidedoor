@@ -70,6 +70,51 @@ function attemptWindow(state: AccessState, key: string, now: number): AccessStat
   return next;
 }
 
+/** Server-selected principals for one password-only login form. */
+export interface HouseholdPasswordPair {
+  ownerId: string;
+  memberId: string;
+  /** Preserve the active budget of a form that previously called reserveAttempt. */
+  previousAttemptScope?: string;
+}
+
+function pairedCredentials(state: AccessState, pair: HouseholdPasswordPair) {
+  if (state.mode !== 'household' || state.householdPasswordHash !== null || pair.ownerId === pair.memberId)
+    throw new AccessError('unauthorized');
+  const select = (id: string, role: Principal['role']) => {
+    const matches = state.principals.filter((item) => item.id === id);
+    const [person] = matches;
+    if (matches.length !== 1 || !person?.passwordHash || person.role !== role || person.pendingRole)
+      throw new AccessError('unauthorized');
+    const { name, epoch, passwordHash } = person;
+    return { id, name, epoch, passwordHash };
+  };
+  return [select(pair.ownerId, 'owner'), select(pair.memberId, 'member')] as const;
+}
+
+function reserveHouseholdAttempt(
+  state: AccessState,
+  now: number,
+  id: string,
+  network: string | null,
+  previousScope?: string,
+): void {
+  const row = attemptWindow(state, householdKey, now);
+  if (previousScope !== undefined) {
+    if (!previousScope.trim() || previousScope === 'household' || previousScope.startsWith('password:'))
+      throw new AccessError('invalid');
+    const previous = state.failures.find((item) => item.key === rateLimitKey(previousScope));
+    if (previous && previous.count + row.count >= 10)
+      throw limited(Math.min(previous.expiresAt, row.expiresAt), now);
+  }
+  const window = (row.household ??= { salt: id, attempts: [] });
+  const source = network && createHmac('sha256', window.salt).update(network).digest('hex');
+  if (source && window.attempts.filter((attempt) => attempt.source === source).length >= 5)
+    throw limited(row.expiresAt, now);
+  row.count++;
+  window.attempts.push({ id, source });
+}
+
 export function clearHouseholdAttempts(state: AccessState): void {
   state.failures = state.failures.filter((item) => item.key !== householdKey);
 }
@@ -462,6 +507,66 @@ export class AccessService {
     });
   }
 
+  /** One server-selected owner and member. Only supply a client address verified by the transport. */
+  async loginHouseholdPrincipal(
+    password: string,
+    configuredPair: HouseholdPasswordPair,
+    { deviceName = 'Browser', clientAddress }: { deviceName?: string; clientAddress?: string } = {},
+  ): Promise<string> {
+    if (!this.allowPrincipalAccessInHousehold) throw new AccessError('unauthorized');
+    const pair = { ...configuredPair };
+    const network = verifiedNetwork(clientAddress);
+    const id = randomUUID();
+    const snapshot = await this.store.transact((state) => {
+      const credentials = pairedCredentials(state, pair);
+      const now = this.now();
+      reserveHouseholdAttempt(state, now, id, network, pair.previousAttemptScope);
+      return { credentials, policyEpoch: state.policyEpoch, householdEpoch: state.householdEpoch };
+    });
+    let token: string | null = null;
+    try {
+      // Check both outside the store lock, even when the first password matches.
+      const [owner, member] = snapshot.credentials;
+      const ownerMatches = await verifyPassword(password, owner.passwordHash);
+      const memberMatches = await verifyPassword(password, member.passwordHash);
+      if (ownerMatches !== memberMatches) {
+        const selected = ownerMatches ? owner : member;
+        const replacement = passwordHashNeedsUpgrade(selected.passwordHash)
+          ? await hashConfiguredPassword(password)
+          : null;
+        token = await this.store.transact((state) => {
+          // A named lock only blocks its holder. Keep the response and charge
+          // indistinguishable from a wrong password on this anonymous form.
+          const key = rateLimitKey(`password:${selected.name.trim().toLowerCase()}`);
+          if (state.failures.some((row) => row.key === key && row.count >= 10 && row.expiresAt > this.now()))
+            return null;
+          releaseHouseholdAttempt(state, id);
+          if (state.policyEpoch !== snapshot.policyEpoch || state.householdEpoch !== snapshot.householdEpoch)
+            return null;
+          const current = pairedCredentials(state, pair);
+          if (
+            current.some(({ name, epoch, passwordHash }, index) => {
+              const before = snapshot.credentials[index]!;
+              return before.name !== name || before.epoch !== epoch || before.passwordHash !== passwordHash;
+            })
+          )
+            return null;
+          if (replacement) {
+            const person = state.principals.find((item) => item.id === selected.id)!;
+            person.passwordHash = replacement;
+            person.epoch++;
+          }
+          return this.issueSession(state, selected.id, deviceName);
+        });
+      }
+    } catch (error) {
+      await this.store.transact((state) => releaseHouseholdAttempt(state, id));
+      throw error;
+    }
+    if (!token) throw new AccessError('unauthorized');
+    return token;
+  }
+
   async enterHousehold(
     password: string,
     deviceName = 'Household browser',
@@ -472,14 +577,7 @@ export class AccessService {
     const id = randomUUID();
     const encoded = await this.store.transact((state) => {
       if (state.mode !== 'household' || !state.householdPasswordHash) throw new AccessError('unauthorized');
-      const now = this.now();
-      const row = attemptWindow(state, householdKey, now);
-      const window = (row.household ??= { salt: id, attempts: [] });
-      const source = network && createHmac('sha256', window.salt).update(network).digest('hex');
-      if (source && window.attempts.filter((attempt) => attempt.source === source).length >= 5)
-        throw limited(row.expiresAt, now);
-      row.count++;
-      window.attempts.push({ id, source });
+      reserveHouseholdAttempt(state, this.now(), id, network);
       return state.householdPasswordHash;
     });
     let token: string | null = null;
