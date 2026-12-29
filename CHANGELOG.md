@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3] - 2026-12-29
+
+### Fixed
+
+- Apply household and network limits to a single sign-in form for separate owner and member passwords. Set `householdPasswordPair` on the HTTP handler to use the form. Successful sign-ins preserve earlier failures.
+
 ## [0.8.2] - 2026-12-29
 
 ### Fixed

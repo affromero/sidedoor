@@ -27,6 +27,23 @@ Each password check reserves a place before verification. Success releases only 
 
 Drain older writers before upgrading a shared store. Existing failures still count toward the household total until expiry. Older versions can discard the new per-network counts when writing state.
 
+### One form for two passwords
+
+For a household with separate owner and member passwords, enable `allowPrincipalAccessInHousehold` on the service and configure both IDs on the server. Leave the shared household password unset.
+
+```ts
+const handle = createAccessHandler({
+  access,
+  origin,
+  name: 'Private app',
+  householdPasswordPair: { ownerId, memberId },
+});
+```
+
+Send the password and an optional device name to `login`. The handler ignores any name or ID in the request. It checks both passwords and opens a session for the matching person. If both passwords match, sign-in fails. The two passwords share the household and network limits. A separate lock on one person's account blocks only that person. Passkeys keep working independently.
+
+If the old form called `reserveAttempt`, set `previousAttemptScope` on the pair to that form's original scope. Its failures count toward the household limit until their original expiry. Drain old writers before switching. Without a pair, `login` still requires a name.
+
 ## AI
 
 ```ts

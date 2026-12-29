@@ -298,6 +298,8 @@ The [`access` modules](https://github.com/affromero/sidedoor/tree/main/packages/
 
 Reuse one access service across requests. The HTTP handler allows 60 password sign-in attempts per minute per service. Pass a verified client address as the third argument to limit that address to 10 attempts per minute. Only trust forwarding headers that your proxy overwrites. In a 15-minute window, the shared password allows five failures per verified network and ten across the household. People on the same Wi-Fi can share a limit. Passkeys stay available. See [password login throttling](packages/core/README.md#password-login-throttling).
 
+When an owner and a member use separate passwords on one form, configure [a household password pair](packages/core/README.md#one-form-for-two-passwords). Both passwords share the same limits and each person keeps their own role.
+
 ## Choose storage
 
 Local filesystem storage is a production option alongside R2 and S3. Every backend uses the same ownership, migration, and deletion model.
