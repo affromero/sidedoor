@@ -17,7 +17,15 @@ const handle = createAccessHandler({ access, origin, name: 'Private app' });
 return handle(request, action, incoming.socket.remoteAddress);
 ```
 
-Behind a reverse proxy, the socket address identifies the proxy. Supply the original client address only when your adapter verifies the proxy and the proxy overwrites client-supplied forwarding headers. Otherwise omit the third argument and apply per-client throttling at ingress. Each process has its own budget. Use a shared ingress limit across replicas. The account and household password checks also enforce their existing attempt limits.
+Behind a reverse proxy, the socket address identifies the proxy. Supply the original client address only when your adapter verifies the proxy and the proxy overwrites client-supplied forwarding headers. Otherwise omit the third argument and apply per-client throttling at ingress. Each service instance has its own budget. Use a shared ingress limit across replicas.
+
+The access store also tracks password failures in fixed 15-minute windows. An individual account allows ten failures per normalized name. The household password allows ten across all addresses. A verified IPv4 address or IPv6 /64 can use up to five of those ten. Devices behind the same router can share this limit. An IPv4 address and its IPv4-mapped IPv6 form share one allowance.
+
+Without a verified IP address, only the household total applies to these attempts. The handler never takes a network identity from request headers. When calling `enterHousehold` directly, pass the verified address as the fourth argument. The store keeps a digest of the network with a new salt for each window. It never stores the address in the failure record.
+
+Each password check reserves a place before verification. Success releases only that place. Earlier failures still count. At the limit, household password sign-in returns HTTP 429 with the remaining time in `Retry-After`. Passkeys stay available. Changing the household password resets its limits.
+
+Drain older writers before upgrading a shared store. Existing failures still count toward the household total until expiry. Older versions can discard the new per-network counts when writing state.
 
 ## AI
 

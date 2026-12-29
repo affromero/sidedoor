@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-12-29
+
+### Fixed
+
+- Isolate each Codex bridge request from the host's configuration and disable shell access, apps, plugins and hooks. The bridge also drops the SSH agent socket from CLI environments.
+- Keep answers that arrive after Codex reconnects and report errors when a run stops. ([#155](https://github.com/affromero/sidedoor/pull/155), closes [#154](https://github.com/affromero/sidedoor/issues/154))
+
+### Changed
+
+- Limit household password failures to five per verified network and ten across the household in a 15-minute window. Passkeys stay available.
+
 ## [0.8.1] - 2026-12-15
 
 ### Fixed

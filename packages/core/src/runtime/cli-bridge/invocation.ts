@@ -20,6 +20,26 @@ const AGY_MODEL_EFFORT_SUFFIX = /-(low|medium|high|xhigh|max)$/;
 const CODEX_VERSION_PATTERN = /^codex-cli (\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const MIN_CODEX_DOCUMENT_VERSION = [0, 160, 0] as const;
 
+/**
+ * A request is a text that wants a text back. By default Codex also gives it a shell that reads the
+ * files of the host, the apps connected to the ChatGPT account, plugins and other tools. Codex
+ * refuses to disable a feature that it does not know, so an update that renames one of these stops
+ * the requests and cannot bring the tool back unnoticed.
+ */
+const CODEX_DISABLED_FEATURES = [
+  'apps',
+  'goals',
+  'hooks',
+  'image_generation',
+  'multi_agent',
+  'plugins',
+  'remote_plugin',
+  'shell_snapshot',
+  'shell_tool',
+  'unified_exec',
+  'view_image',
+] as const;
+
 export interface DecodedCliAttachment {
   name: string;
   mimeType: CliAttachmentMimeType;
@@ -298,7 +318,10 @@ export function buildCliInvocationSpec(
       '-c',
       `web_search=${JSON.stringify(useWebSearch ? 'live' : 'disabled')}`,
       '-c',
-      'features.shell_snapshot=false',
+      'skills.bundled.enabled=false',
+      '-c',
+      'skills.include_instructions=false',
+      ...CODEX_DISABLED_FEATURES.flatMap((feature) => ['--disable', feature]),
       '-s',
       'read-only',
       '--skip-git-repo-check',

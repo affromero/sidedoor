@@ -12,7 +12,12 @@ import {
   type CliOutputEvent,
 } from '../process/cli';
 import { ProcessExecutionError, ProcessRunner } from '../process/process';
-import { acquireClaudeConfigLease, scrubBridgeEnvironment, type ClaudeConfigLease } from './credentials';
+import {
+  acquireClaudeConfigLease,
+  createCodexRequestHome,
+  scrubBridgeEnvironment,
+  type ClaudeConfigLease,
+} from './credentials';
 import {
   inspectCliModels,
   inspectCliStatus,
@@ -299,6 +304,8 @@ export class LocalCliExecutor {
       if (request.provider === 'claude-code') {
         claudeLease = await acquireClaudeConfigLease(this.env, env);
         env = claudeLease.env;
+      } else if (request.provider === 'codex') {
+        env.CODEX_HOME = createCodexRequestHome(this.env, stageDir);
       }
 
       const decoder =

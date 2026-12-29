@@ -110,6 +110,39 @@ export const deviceTokenSchema = z
         : device.principalId === null && device.defaultProfileEpoch !== undefined,
     'A household default profile requires its generation and cannot grant principal authority',
   );
+const failureSchema = z
+  .object({
+    key: z.string(),
+    count: z.number().int(),
+    expiresAt: z.number(),
+    // Older records contain only the aggregate. Keep those attempts charged until expiry.
+    household: z
+      .object({
+        salt: z.string().uuid(),
+        attempts: z
+          .array(
+            z.object({
+              id: z.string().uuid(),
+              source: z
+                .string()
+                .regex(/^[a-f0-9]{64}$/)
+                .nullable(),
+            }),
+          )
+          .max(10),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ key, count, household }) =>
+      !household ||
+      (key === 'rate:household' &&
+        count <= 10 &&
+        count >= household.attempts.length &&
+        new Set(household.attempts.map((attempt) => attempt.id)).size === household.attempts.length),
+    'Inconsistent household password attempts',
+  );
+
 export const accessStateSchema = z.object({
   version: z.literal(1),
   initializations: z.array(z.string()).default([]),
@@ -152,7 +185,7 @@ export const accessStateSchema = z.object({
     )
     .default([]),
   recoveryCodes: z.array(z.object({ id: z.string(), principalId: z.string() })),
-  failures: z.array(z.object({ key: z.string(), count: z.number().int(), expiresAt: z.number() })),
+  failures: z.array(failureSchema),
 });
 export type AccessState = z.infer<typeof accessStateSchema>;
 export type Principal = z.infer<typeof principalSchema>;

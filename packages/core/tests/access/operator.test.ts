@@ -147,6 +147,9 @@ it('resets the one household password and revokes existing admission and passkey
   );
   const principalId = (await store.read()).principals[0]!.id;
   await new HouseholdProfileService(access).select(owner, principalId);
+  await store.transact((state) => {
+    state.failures.push({ key: 'rate:household', count: 10, expiresAt: access.now() + 60_000 });
+  });
   await new PrincipalManagement(access).resetPasswordForOperator(
     principalId,
     'replacement household password',

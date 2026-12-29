@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import type { StateStore } from '../../storage/index';
 import { hashConfiguredPassword, hashPassword, passwordHashNeedsUpgrade, verifyPassword } from './password';
 import type { AccessState, Principal, Session } from './state';
@@ -10,6 +11,7 @@ export class AccessError extends Error {
   constructor(
     public readonly code: 'unauthorized' | 'forbidden' | 'invalid' | 'rate_limited' | 'conflict',
     message: string = code,
+    public readonly retryAfter?: number,
   ) {
     super(message);
     this.name = 'AccessError';
@@ -29,10 +31,64 @@ export const tokenHash = (token: string): string =>
 export const rateLimitKey = (scope: string): string => `rate:${scope}`;
 export const newToken = (): string => randomBytes(32).toString('base64url');
 
+const householdKey = rateLimitKey('household');
+
+function verifiedNetwork(address?: string): string | null {
+  if (!address || address.includes('%')) return null;
+  const family = isIP(address);
+  if (!family) return null;
+  // Normalize IPv4 and its mapped IPv6 spelling to the same /32.
+  const literal = family === 4 ? `::ffff:${address}` : address;
+  const host = new URL(`http://[${literal}]/`).hostname.slice(1, -1);
+  if (/^::ffff:[\da-f]+:[\da-f]+$/.test(host)) return host;
+  // Expand the compressed part before selecting the first 64 bits.
+  const [left, right] = host.split('::');
+  const prefix = left ? left.split(':') : [];
+  const suffix = right ? right.split(':') : [];
+  const zeros = Array<string>(8 - prefix.length - suffix.length).fill('0');
+  return [...prefix, ...zeros, ...suffix].slice(0, 4).join(':');
+}
+
+function limited(until: number, now: number): AccessError {
+  return new AccessError('rate_limited', undefined, Math.max(1, Math.ceil((until - now) / 1000)));
+}
+
+function attemptWindow(state: AccessState, key: string, now: number): AccessState['failures'][number] {
+  state.failures = state.failures.filter((item) => item.expiresAt > now);
+  const current = state.failures.find((item) => item.key === key);
+  if (current) {
+    if (current.count >= 10) throw limited(current.expiresAt, now);
+    return current;
+  }
+  if (state.failures.length >= 1000)
+    throw limited(
+      state.failures.reduce((first, item) => Math.min(first, item.expiresAt), Infinity),
+      now,
+    );
+  const next = { key, count: 0, expiresAt: now + 15 * 60 * 1000 };
+  state.failures.push(next);
+  return next;
+}
+
+export function clearHouseholdAttempts(state: AccessState): void {
+  state.failures = state.failures.filter((item) => item.key !== householdKey);
+}
+
+function releaseHouseholdAttempt(state: AccessState, id: string): void {
+  const row = state.failures.find((item) => item.key === householdKey);
+  if (!row?.household) return;
+  const index = row.household.attempts.findIndex((attempt) => attempt.id === id);
+  if (index < 0) return;
+  row.household.attempts.splice(index, 1);
+  row.count--;
+  if (row.count === 0) clearHouseholdAttempts(state);
+}
+
 /** Apply a mode transition inside an already-authorized storage transaction. */
 export function transitionAccessMode(state: AccessState, mode: AccessState['mode']): void {
   if (state.mode === mode) return;
   state.mode = mode;
+  clearHouseholdAttempts(state);
   state.policyEpoch++;
   state.householdEpoch++;
   state.passkeys = state.passkeys.filter((key) => key.scope !== 'household');
@@ -238,6 +294,7 @@ export class AccessService {
       };
       state.principals.push(principal);
       state.mode = mode;
+      clearHouseholdAttempts(state);
       if (mode === 'household') state.householdPasswordHash = passwordHash;
       return mode === 'household'
         ? this.issueSession(state, null, 'Household setup', true, 'password')
@@ -259,13 +316,7 @@ export class AccessService {
   /** Reserve an attempt before expensive verification, including concurrent requests. */
   async reserveAttempt(scope: string): Promise<void> {
     await this.store.transact((state) => {
-      state.failures = state.failures.filter((item) => item.expiresAt > this.now());
-      const key = rateLimitKey(scope);
-      const current = state.failures.find((item) => item.key === key);
-      if (current && current.count >= 10) throw new AccessError('rate_limited');
-      if (!current && state.failures.length >= 1000) throw new AccessError('rate_limited');
-      if (current) current.count++;
-      else state.failures.push({ key, count: 1, expiresAt: this.now() + 15 * 60 * 1000 });
+      attemptWindow(state, rateLimitKey(scope), this.now()).count++;
     });
   }
 
@@ -304,6 +355,7 @@ export class AccessService {
     await this.store.transact((state) => {
       this.sessionFromState(state, ownerToken, true, true);
       state.householdPasswordHash = encoded;
+      clearHouseholdAttempts(state);
       state.householdEpoch++;
       for (const principal of state.principals) {
         if (principal.role !== 'owner') continue;
@@ -325,6 +377,7 @@ export class AccessService {
       if (state.mode !== 'household' || !state.principals.some((principal) => principal.role === 'owner'))
         throw new AccessError('conflict');
       state.householdPasswordHash = encoded;
+      clearHouseholdAttempts(state);
       state.householdEpoch++;
       for (const principal of state.principals) {
         if (principal.role !== 'owner') continue;
@@ -413,37 +466,54 @@ export class AccessService {
     password: string,
     deviceName = 'Household browser',
     policy?: { householdEpoch: number; policyEpoch: number },
+    clientAddress?: string,
   ): Promise<string> {
-    await this.reserveAttempt('household');
-    const snapshot = await this.store.read();
-    if (
-      snapshot.mode !== 'household' ||
-      !snapshot.householdPasswordHash ||
-      !(await verifyPassword(password, snapshot.householdPasswordHash))
-    )
-      throw new AccessError('unauthorized');
-    const replacement = passwordHashNeedsUpgrade(snapshot.householdPasswordHash)
-      ? await hashConfiguredPassword(password)
-      : snapshot.householdPasswordHash;
-    return this.store.transact((state) => {
-      if (state.mode !== 'household' || state.householdPasswordHash !== snapshot.householdPasswordHash)
-        throw new AccessError('unauthorized');
-      if (
-        policy &&
-        (state.householdEpoch !== policy.householdEpoch || state.policyEpoch !== policy.policyEpoch)
-      )
-        throw new AccessError('unauthorized');
-      if (replacement !== snapshot.householdPasswordHash) {
-        state.householdPasswordHash = replacement;
-        state.householdEpoch++;
-        for (const key of state.passkeys) {
-          if (key.scope === 'household') key.householdEpoch = state.householdEpoch;
-        }
-        state.sessions = state.sessions.filter((item) => item.principalId !== null);
-      }
-      state.failures = state.failures.filter((item) => item.key !== rateLimitKey('household'));
-      return this.issueSession(state, null, deviceName, true, 'password');
+    const network = verifiedNetwork(clientAddress);
+    const id = randomUUID();
+    const encoded = await this.store.transact((state) => {
+      if (state.mode !== 'household' || !state.householdPasswordHash) throw new AccessError('unauthorized');
+      const now = this.now();
+      const row = attemptWindow(state, householdKey, now);
+      const window = (row.household ??= { salt: id, attempts: [] });
+      const source = network && createHmac('sha256', window.salt).update(network).digest('hex');
+      if (source && window.attempts.filter((attempt) => attempt.source === source).length >= 5)
+        throw limited(row.expiresAt, now);
+      row.count++;
+      window.attempts.push({ id, source });
+      return state.householdPasswordHash;
     });
+    let token: string | null = null;
+    try {
+      if (await verifyPassword(password, encoded)) {
+        const replacement = passwordHashNeedsUpgrade(encoded)
+          ? await hashConfiguredPassword(password)
+          : encoded;
+        token = await this.store.transact((state) => {
+          // Only discount this verification. Concurrent and earlier failures stay charged.
+          releaseHouseholdAttempt(state, id);
+          if (state.mode !== 'household' || state.householdPasswordHash !== encoded) return null;
+          if (
+            policy &&
+            (state.householdEpoch !== policy.householdEpoch || state.policyEpoch !== policy.policyEpoch)
+          )
+            return null;
+          if (replacement !== encoded) {
+            state.householdPasswordHash = replacement;
+            state.householdEpoch++;
+            for (const key of state.passkeys) {
+              if (key.scope === 'household') key.householdEpoch = state.householdEpoch;
+            }
+            state.sessions = state.sessions.filter((item) => item.principalId !== null);
+          }
+          return this.issueSession(state, null, deviceName, true, 'password');
+        });
+      }
+    } catch (error) {
+      await this.store.transact((state) => releaseHouseholdAttempt(state, id));
+      throw error;
+    }
+    if (!token) throw new AccessError('unauthorized');
+    return token;
   }
 
   /** Explicitly enabled household convenience. This grants no authenticated identity. */
@@ -575,6 +645,7 @@ export class AccessService {
       if (state.mode === 'household' && !this.allowPrincipalAccessInHousehold) {
         if (principal.role !== 'owner') throw new AccessError('forbidden');
         state.householdPasswordHash = encoded;
+        clearHouseholdAttempts(state);
         state.householdEpoch++;
         state.passkeys = state.passkeys.filter((key) => key.scope !== 'household');
         state.sessions = [];

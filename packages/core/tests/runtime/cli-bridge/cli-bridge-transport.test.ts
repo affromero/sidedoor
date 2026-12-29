@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -164,6 +164,52 @@ setInterval(() => {}, 1000);
     }
   });
 
+  it('keeps personal files of the Codex home out of a request and a renewed sign-in in that home', async () => {
+    const dir = await createSandbox();
+    const codexHome = join(dir, '.codex');
+    await mkdir(join(codexHome, 'agents'), { recursive: true });
+    for (const name of ['AGENTS.md', 'agents/helper.toml', 'auth.json', 'config.toml', 'installation_id'])
+      await writeFile(join(codexHome, name), 'before');
+    const codex = await makeExecutable(
+      dir,
+      'codex',
+      `
+const fs = require('node:fs');
+const home = process.env.CODEX_HOME;
+const files = fs.readdirSync(home).sort();
+if (files.includes('auth.json')) {
+  // The way of Codex: a new file takes the place of the one behind the link.
+  const signIn = fs.realpathSync(home + '/auth.json');
+  fs.writeFileSync(signIn + '.new', 'renewed');
+  fs.renameSync(signIn + '.new', signIn);
+}
+const text = JSON.stringify({ home, files, sshAgent: process.env.SSH_AUTH_SOCK });
+fs.writeFileSync(process.argv[process.argv.indexOf('-o') + 1], text);
+console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }));
+`,
+    );
+    const ask = async (env: Record<string, string>) => {
+      const executor = new LocalCliExecutor({ commands: { codex }, env: { PATH: process.env.PATH, ...env } });
+      let answer = '';
+      for await (const event of executor.exec({ provider: 'codex', prompt: 'Hello' })) {
+        if (event.type === 'done') answer = event.finalText ?? '';
+      }
+      return JSON.parse(answer) as { home: string; files: string[]; sshAgent?: string };
+    };
+
+    const seen = await ask({ HOME: dir, SSH_AUTH_SOCK: join(dir, 'agent') });
+    expect(seen.files).toEqual(['auth.json', 'installation_id']);
+    expect(seen.sshAgent).toBeUndefined();
+    expect(existsSync(seen.home)).toBe(false);
+    expect((await lstat(join(codexHome, 'auth.json'))).isFile()).toBe(true);
+    expect(await readFile(join(codexHome, 'auth.json'), 'utf8')).toBe('renewed');
+    expect(await readFile(join(codexHome, 'AGENTS.md'), 'utf8')).toBe('before');
+
+    // A host with an API key has no sign-in to link to.
+    const withKey = await ask({ CODEX_HOME: join(dir, 'new-home'), CODEX_API_KEY: 'api-key-fixture-aaaa' });
+    expect(withKey.files).toEqual([]);
+  });
+
   it('serves status, models, usage, and streaming exec over a Unix domain socket with strict auth and scrubbing', async () => {
     const dir = await createSandbox();
     const cleanedLog = join(dir, 'agy-cleaned.txt');
@@ -302,7 +348,6 @@ process.stdin.on('end', () => {
 
     const codexHome = join(dir, 'codex-home');
     await writeFile(join(dir, 'placeholder'), '');
-    const { mkdir } = await import('node:fs/promises');
     await mkdir(codexHome, { recursive: true });
     await writeFile(
       join(codexHome, 'auth.json'),
@@ -405,7 +450,6 @@ process.stdin.on('end', () => {
     const dir = await createSandbox();
     const claudeHome = join(dir, 'claude-home');
     const startedFile = join(dir, 'slow-started');
-    const { mkdir } = await import('node:fs/promises');
     await mkdir(claudeHome, { recursive: true });
     const credsPath = join(claudeHome, '.credentials.json');
     await writeFile(

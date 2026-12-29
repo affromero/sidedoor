@@ -1,5 +1,5 @@
 import type { StateStore } from '../../storage/index';
-import { AccessError } from './service';
+import { AccessError, clearHouseholdAttempts } from './service';
 import { deviceTokenSchema, principalSchema, type AccessState, type Principal } from './state';
 
 export interface InitialHouseholdDevice {
@@ -95,6 +95,7 @@ export async function initializeAccess(
     state.principals = structuredClone(principals);
     state.mode = input.mode;
     state.householdPasswordHash = input.householdPasswordHash ?? null;
+    clearHouseholdAttempts(state);
     state.policyEpoch++;
     state.householdEpoch++;
     state.tokens = [];

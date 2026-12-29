@@ -69,7 +69,7 @@ async function fixture(origin = 'https://private.example', now = Date.now) {
   });
   const claim = await access.issueOperatorToken();
   const handle = createAccessHandler({ access, origin, name: 'Private app' });
-  const post = (action: string, body: unknown, headers: Record<string, string> = {}) =>
+  const post = (action: string, body: unknown, headers: Record<string, string> = {}, client?: string) =>
     handle(
       new Request(`${origin}/access/${action}`, {
         method: 'POST',
@@ -77,10 +77,54 @@ async function fixture(origin = 'https://private.example', now = Date.now) {
         body: JSON.stringify(body),
       }),
       action,
+      client,
     );
   return { access, claim, handle, post };
 }
 describe('browser access endpoints', () => {
+  it('keeps five household attempts for other networks and expires both limits together', async () => {
+    let time = Date.now();
+    const { access, claim, post } = await fixture(undefined, () => time);
+    const secret = 'owner password for testing';
+    await access.claimOwner(claim, 'Owner', secret, 'household');
+    const submit = (client: string, password = 'wrong', forwarded = '198.51.100.1') =>
+      post('household', { password }, { 'x-forwarded-for': forwarded, 'x-real-ip': forwarded }, client);
+    const clients = ['192.0.2.9', '::ffff:192.0.2.9', '::FFFF:c000:209', '192.0.2.9', '192.0.2.9'];
+    for (const [index, client] of clients.entries()) {
+      expect((await submit(client, 'wrong', `198.51.100.${index + 1}`)).status).toBe(401);
+    }
+    const denied = await submit('192.0.2.9', secret);
+    expect(denied.status).toBe(429);
+    expect(denied.headers.get('Retry-After')).toBe('900');
+    expect((await submit('192.0.2.10', secret)).status).toBe(200);
+    expect((await submit('::ffff:192.0.2.9', secret)).status).toBe(429);
+    for (let i = 1; i <= 5; i++) expect((await submit(`2001:db8::${i}`)).status).toBe(401);
+    time += 899_501;
+    const exhausted = await submit('203.0.113.5', secret);
+    expect(exhausted.status).toBe(429);
+    expect(exhausted.headers.get('Retry-After')).toBe('1');
+    const { failures } = await access.store.read();
+    expect(failures).toMatchObject([{ count: 10 }]);
+    expect(JSON.stringify(failures)).not.toMatch(/192\.0\.2|2001:db8|198\.51\.100|c000:209/);
+    time += 499;
+    expect((await submit('192.0.2.9', secret)).status).toBe(200);
+  });
+
+  it('shares the IPv6 prefix budget and ignores unverified address headers', async () => {
+    const { access, claim, post } = await fixture();
+    const password = 'owner password for testing';
+    await access.claimOwner(claim, 'Owner', password, 'household');
+    const submit = (client?: string, value = 'wrong') =>
+      post('household', { password: value }, { 'x-forwarded-for': '2001:db8::9' }, client);
+    for (let i = 1; i <= 5; i++) expect((await submit(`2001:db8::${i}`)).status).toBe(401);
+    expect((await submit('2001:0DB8:0000:0000:abcd::12', password)).status).toBe(429);
+    expect((await submit('2001:db8:0:1::1', password)).status).toBe(200);
+    for (const client of [undefined, 'proxy', '2001:db8::9%eth0', '2001:db8::9, ::1', undefined]) {
+      expect((await submit(client)).status).toBe(401);
+    }
+    expect((await submit('192.0.2.8', password)).status).toBe(429);
+  });
+
   it('bounds password traffic before reading bodies and keeps separate client budgets', async () => {
     let time = Date.now();
     const { access } = await fixture(undefined, () => time);

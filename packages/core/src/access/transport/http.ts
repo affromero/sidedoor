@@ -400,7 +400,12 @@ export function createAccessHandler(options: AccessHttpOptions) {
           })
           .parse(body);
         return await signedIn(
-          await options.access.enterHousehold(input.password, 'Household browser', input.policy),
+          await options.access.enterHousehold(
+            input.password,
+            'Household browser',
+            input.policy,
+            clientAddress,
+          ),
         );
       }
       if (action === 'claim') {
@@ -507,7 +512,12 @@ export function createAccessHandler(options: AccessHttpOptions) {
     } catch (error) {
       if (hasAccessErrorBrand(error, 'password_busy')) return reply({ error: 'rate_limited' }, 429);
       if (hasAccessErrorBrand(error, 'password_policy')) return reply({ error: 'invalid_password' }, 400);
-      if (isAccessError(error)) return reply({ error: error.code }, accessErrorStatus(error));
+      if (isAccessError(error)) {
+        const response = reply({ error: error.code }, accessErrorStatus(error));
+        if (action === 'household' && error.code === 'rate_limited' && error.retryAfter)
+          response.headers.set('Retry-After', String(error.retryAfter));
+        return response;
+      }
       if (error instanceof z.ZodError || error instanceof SyntaxError)
         return reply({ error: 'invalid_request' }, 400);
       return reply({ error: 'access_failed' }, 503);

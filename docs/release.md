@@ -4,7 +4,9 @@ A `v*` tag starts the release workflow. The tag and all three package versions m
 
 The verification job has no npm publishing credential. It runs the code checks, release-orchestration tests, formatting and installed-consumer tests. It retains the exact verified archives and their SHA512 integrity values for 90 days.
 
-The publishing job downloads those archives and preflights all package versions before its first write. `NPM_TOKEN` must authorize publication of `thesidedoor`, `thesidedoor-core` and `thesidedoor-flock`. Missing authentication, a registry error, an archive mismatch or an internal dependency mismatch stops the release.
+Configure [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) separately for `thesidedoor`, `thesidedoor-core` and `thesidedoor-flock`. Each uses GitHub Actions, the repository `affromero/sidedoor`, the workflow `release.yml` and no environment name. Allow direct publication. Confirm all three connections before tagging.
+
+Only the publishing job has permission to request an OIDC identity. It runs Node 24, checks the workflow and tag, then compares all three archives with the registry before its first write. npm verifies the connection for each package during publication. Leave `NPM_TOKEN` and `NODE_AUTH_TOKEN` unset.
 
 Publication proceeds in dependency order: native locking, core, then UI/connectivity. Packages publish with [npm provenance](https://docs.npmjs.com/generating-provenance-statements/). Each archive includes the matching public repository metadata. The script uses the supported tarball input to [`npm publish`](https://docs.npmjs.com/cli/v11/commands/npm-publish/) and does not rebuild the verified archive.
 

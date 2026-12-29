@@ -124,9 +124,7 @@ export async function publishPackages(
       }
     }
   }
-  // Authenticate before interpreting an exact package/version E404 as unpublished.
-  const identity = JSON.parse(await npm(['whoami', '--json']));
-  assert.ok(typeof identity === 'string' && identity.trim(), 'An authenticated npm publisher is required');
+  // Public lookups need no login. npm obtains a package-specific identity during publish.
   const existing = new Set();
   for (const candidate of candidates)
     if (await registeredVersion(candidate, npm)) existing.add(candidate.name);
@@ -164,13 +162,26 @@ export async function publishPackages(
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [directory, tag] = process.argv.slice(2);
-  assert.ok(directory && tag, 'Usage: node scripts/publish-packages.mjs ARTIFACT_DIRECTORY vVERSION');
+export function requireTrustedPublisher(tag, env) {
   assert.equal(
-    process.env.GITHUB_ACTIONS,
+    env.GITHUB_ACTIONS,
     'true',
     'Release publication requires the configured GitHub Actions provenance job',
   );
+  assert.equal(env.GITHUB_REPOSITORY, 'affromero/sidedoor');
+  assert.equal(env.GITHUB_EVENT_NAME, 'push');
+  assert.equal(env.GITHUB_REF, `refs/tags/${tag}`);
+  assert.equal(env.GITHUB_WORKFLOW_REF, `affromero/sidedoor/.github/workflows/release.yml@refs/tags/${tag}`);
+  assert.ok(
+    env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    'Missing GitHub OIDC grant',
+  );
+  assert.ok(!env.NODE_AUTH_TOKEN && !env.NPM_TOKEN, 'Remove token authentication from the publishing job');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [directory, tag] = process.argv.slice(2);
+  assert.ok(directory && tag, 'Usage: node scripts/publish-packages.mjs ARTIFACT_DIRECTORY vVERSION');
+  requireTrustedPublisher(tag, process.env);
   await publishPackages(directory, tag);
 }
