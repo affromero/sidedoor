@@ -74,6 +74,14 @@ for await (const event of registry.generate({
 
 For a new provider, implement `ProviderAdapter` and register it with `ProviderRegistry`. Declare actual capabilities, implement readiness and model discovery, and emit the common generation events. Add catalog metadata when the provider needs to appear in shared credential forms. Test the transport against an HTTP or process boundary, including cancellation and errors.
 
+### Speech credentials
+
+Use `providerCredentials` from `thesidedoor-core/providers/catalog` to build the key form. Google uses one AI Studio key for `text`, `speech` and `transcription`. For direct Qwen speech, select `qwen` and use a [Singapore API key](https://www.alibabacloud.com/help/en/model-studio/singapore-regional-access-information).
+
+On the server, call `providerServiceProtocol` from `thesidedoor-core/providers/service-validation` with the same provider and modality. Pass that protocol, the origin selected for generation and the authorized credentials to `validateServiceCredentials`. Qwen accepts only `https://dashscope-intl.aliyuncs.com`. The check requests one page of the [model list](https://www.alibabacloud.com/help/en/model-studio/list-models) without sending any text or audio.
+
+A valid result verifies authentication. Test the selected model and voice separately before saving a speech configuration. Applications supply their own speech clients.
+
 ## Modules
 
 | Import                                                                  | Responsibility                                               |

@@ -23,6 +23,10 @@ it('selects explicit service credential authority without broadening supported m
   expect(providerServiceProtocol('suno', 'music')).toBe('sunoapi');
   expect(providerServiceProtocol('minimax', 'speech')).toBe('fal');
   expect(providerServiceProtocol('playht', 'speech')).toBe('playht');
+  expect(providerServiceProtocol('qwen', 'speech')).toBe('qwen');
+  for (const modality of ['text', 'speech', 'transcription'] as const) {
+    expect(providerServiceProtocol('google', modality)).toBe('google');
+  }
   expect(providerServiceProtocol('openai', 'text')).toBeNull();
   expect(() => providerServiceProtocol('suno', 'text')).toThrow('does not support');
   expect(() => providerServiceProtocol('__proto__', 'text')).toThrow('Unknown provider');
@@ -188,6 +192,26 @@ it.each([
 
 const fixtures = [
   {
+    protocol: 'google',
+    origin: 'https://generativelanguage.googleapis.com',
+    path: '/v1beta/models?pageSize=1',
+    header: 'x-goog-api-key',
+    auth: 'owner-key',
+    body: { models: [{ name: 'models/example' }] },
+  },
+  {
+    protocol: 'qwen',
+    origin: 'https://dashscope-intl.aliyuncs.com',
+    path: '/api/v1/models?page_no=1&page_size=1',
+    header: 'authorization',
+    auth: 'Bearer owner-key',
+    body: {
+      code: null,
+      success: true,
+      output: { total: 2, page_no: 1, page_size: 1, models: [{ model: 'example' }] },
+    },
+  },
+  {
     protocol: 'fish',
     origin: 'https://api.fish.audio',
     path: '/model?self=true&page_size=1',
@@ -310,7 +334,12 @@ it.each(fixtures)(
     vi.stubEnv('PLAYHT_USER_ID', 'another-owner');
     vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
       expect(input.href).toBe(fixture.origin + fixture.path);
+      expect(serviceCredentialOrigin(fixture.protocol)).toBe(fixture.origin);
       expect(init.redirect).toBe('error');
+      if (fixture.protocol === 'google' || fixture.protocol === 'qwen') {
+        expect(init.method ?? 'GET').toBe('GET');
+        expect(init.body).toBeUndefined();
+      }
       if (fixture.protocol === 'rime') {
         expect(init.method).toBe('POST');
         expect(JSON.parse(String(init.body))).toEqual({ text: 'hello' });
@@ -331,6 +360,35 @@ it.each(fixtures)(
     ).toMatchObject({ status: 'valid', readiness: { code: 'ready' } });
   },
 );
+
+const qwen: ServiceCredentialSelection = {
+  ...selection,
+  protocol: 'qwen',
+  origin: 'https://dashscope-intl.aliyuncs.com',
+};
+
+it('does not send a Qwen key to another region or contact the service without a key', async () => {
+  const requests: URL[] = [];
+  vi.stubGlobal('fetch', async (url: URL) => {
+    requests.push(url);
+    return new Response(null, { status: 401 });
+  });
+  const other = await validateServiceCredentials({ ...qwen, origin: 'https://dashscope.aliyuncs.com' });
+  expect(other.readiness?.code).toBe('unsupported');
+  expect((await validateServiceCredentials({ ...qwen, credentials: {} })).status).toBe('missing');
+  expect(requests).toEqual([]);
+  expect((await validateServiceCredentials(qwen)).status).toBe('rejected');
+});
+
+it.each([
+  { success: false, output: { models: [] } },
+  { success: true, code: 'Denied', output: { models: [] } },
+  { success: true, output: { models: [{ model: '' }] } },
+  { success: true, data: [{ id: 'other-protocol' }] },
+])('keeps ambiguous Qwen replies inconclusive: %j', async (body) => {
+  vi.stubGlobal('fetch', async () => Response.json(body));
+  expect((await validateServiceCredentials(qwen)).status).toBe('inconclusive');
+});
 
 it.each([401, 403, 429, 500, 503])(
   'distinguishes HTTP %s from definitive credential rejection',

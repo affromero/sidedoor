@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-29
+
+### Added
+
+- Reuse Google AI Studio credentials for Gemini speech and transcription. Check direct Qwen speech keys against the Singapore model list without generating audio. Applications that exhaustively match `ServiceCredentialProtocol` should handle `qwen`. ([#160](https://github.com/affromero/sidedoor/issues/160))
+
 ## [0.8.3] - 2026-12-29
 
 ### Fixed

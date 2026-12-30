@@ -32,8 +32,8 @@ it('retains provider-specific compatible endpoints without falling back to anoth
   expect(() => providerCompatibleConnection('constructor')).toThrow('Unknown provider');
 });
 
-it('uses one credential authority across supported OpenAI and Deepgram modalities', () => {
-  for (const provider of ['openai', 'deepgram']) {
+it('shares credentials across supported speech and transcription modalities', () => {
+  for (const provider of ['openai', 'deepgram', 'google']) {
     const speech = providerCredentials(provider, 'speech');
     const transcription = providerCredentials(provider, 'transcription');
     expect(speech.credentialProvider).toBe(provider);
@@ -41,6 +41,19 @@ it('uses one credential authority across supported OpenAI and Deepgram modalitie
     expect(speech.fields).toEqual([expect.objectContaining({ id: 'apiKey', secret: true, required: true })]);
   }
   expect(() => providerCredentials('deepgram', 'text')).toThrow('does not support');
+  expect(providerCredentials('google', 'speech').fields).toEqual(
+    providerCredentials('google', 'text').fields,
+  );
+});
+
+it('uses a direct Singapore key only for Qwen speech', () => {
+  expect(providerCredentials('qwen', 'speech')).toMatchObject({
+    credentialProvider: 'qwen',
+    fields: [{ id: 'apiKey', required: true, secret: true, label: expect.stringContaining('Singapore') }],
+  });
+  expect(() => providerCredentials('qwen', 'text')).toThrow('does not support');
+  expect(() => providerCredentials('qwen', 'transcription')).toThrow('does not support');
+  expect(providerCompatibleConnection('qwen')).toBeNull();
 });
 
 it('keeps the MiniMax integration explicitly bound to FAL credentials', () => {

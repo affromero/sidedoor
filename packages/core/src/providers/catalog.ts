@@ -323,7 +323,13 @@ const identities: Record<string, Identity> = {
         secret: true,
       },
     ],
-    modalities: ['text'],
+    modalities: ['text', 'speech', 'transcription'],
+  },
+  qwen: {
+    label: 'Qwen (Singapore)',
+    helpUrl: 'https://www.alibabacloud.com/help/en/model-studio/get-api-key',
+    fields: [{ id: 'apiKey', label: 'Singapore API Key', kind: 'string', required: true, secret: true }],
+    modalities: ['speech'],
   },
   elevenlabs: {
     creditExhaustion: {
