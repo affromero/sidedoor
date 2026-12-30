@@ -29,6 +29,17 @@ const protocols = {
     prefix: '',
     proof: z.object({ models: z.array(z.object({ name: nonempty })) }),
   },
+  qwen: {
+    origin: 'https://dashscope-intl.aliyuncs.com',
+    path: '/api/v1/models?page_no=1&page_size=1',
+    header: 'authorization',
+    prefix: 'Bearer ',
+    proof: z.object({
+      success: z.literal(true),
+      code: z.null().optional(),
+      output: z.object({ models: z.array(z.object({ model: nonempty })) }),
+    }),
+  },
   elevenlabs: {
     origin: 'https://api.elevenlabs.io',
     path: '/v1/user',
